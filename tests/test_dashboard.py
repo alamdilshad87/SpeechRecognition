@@ -1,0 +1,99 @@
+import http.client
+import json
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+
+import numpy as np
+
+from flow.dashboard import start_dashboard
+from flow.store import Store
+
+
+class DashboardTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+        (self.dir / "config.json").write_text(json.dumps(
+            {"hotkey": "ctrl+windows", "replacements": {}, "snippets": {}, "vocabulary": []}),
+            encoding="utf-8")
+        self.store = Store(self.dir)
+        self.changes = []
+        self.server = start_dashboard(self.store, self.changes.append, port=0)
+        self.port = self.server.server_address[1]
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def req(self, method, path, body=None, host=None, flow=True):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        headers = {"Host": host or f"localhost:{self.port}"}
+        if flow:
+            headers["X-Flow"] = "1"
+        data = None
+        if body is not None:
+            data = json.dumps(body).encode()
+            headers["Content-Type"] = "application/json"
+        c.request(method, path, body=data, headers=headers)
+        r = c.getresponse()
+        out = r.status, r.read(), r.getheader("Content-Type")
+        c.close()
+        return out
+
+    def test_page_served(self):
+        status, body, ctype = self.req("GET", "/")
+        self.assertEqual(status, 200)
+        self.assertIn("text/html", ctype)
+        self.assertIn(b"Flow", body)
+
+    def test_stats_and_history(self):
+        self.store.append_history("um hello", "Hello.", 1.0, 0.3)
+        status, body, _ = self.req("GET", "/api/stats")
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["all"]["count"], 1)
+        status, body, _ = self.req("GET", "/api/history")
+        self.assertEqual(json.loads(body)[0]["text"], "Hello.")
+
+    def test_put_config(self):
+        status, body, _ = self.req("PUT", "/api/config", {"sound_cues": False})
+        self.assertEqual(status, 200)
+        self.assertFalse(self.store.load_config()["sound_cues"])
+        self.assertEqual(len(self.changes), 1)
+
+    def test_put_bad_config_400(self):
+        status, body, _ = self.req("PUT", "/api/config", {"sound_cues": "maybe"})
+        self.assertEqual(status, 400)
+        self.assertIn("sound_cues", json.loads(body)["error"])
+
+    def test_write_without_header_forbidden(self):
+        status, _, _ = self.req("PUT", "/api/config", {"sound_cues": False}, flow=False)
+        self.assertEqual(status, 403)
+
+    def test_wrong_host_forbidden(self):
+        status, _, _ = self.req("GET", "/api/stats", host="evil.example:5757")
+        self.assertEqual(status, 403)
+
+    def test_fix(self):
+        status, _, _ = self.req("POST", "/api/fix", {"wrong": "acclimation", "right": "recognition"})
+        self.assertEqual(status, 200)
+        self.assertEqual(self.store.load_config()["replacements"]["acclimation"], "recognition")
+
+    def test_delete_history_and_audio(self):
+        e = self.store.append_history("a", "A", 0.1, 0.1, np.zeros(1600, np.float32))
+        status, body, ctype = self.req("GET", f"/audio/{e['id']}.wav")
+        self.assertEqual((status, ctype), (200, "audio/wav"))
+        self.assertTrue(body.startswith(b"RIFF"))
+        status, _, _ = self.req("DELETE", f"/api/history/{e['id']}")
+        self.assertEqual(status, 200)
+        self.assertEqual(self.store.history(), [])
+
+    def test_audio_traversal_404(self):
+        for p in ("/audio/../config.json", "/audio/..%2Fconfig.wav", "/audio/nope.wav"):
+            with self.subTest(p=p):
+                self.assertEqual(self.req("GET", p)[0], 404)
+
+
+if __name__ == "__main__":
+    unittest.main()
