@@ -2,10 +2,17 @@
 import numpy as np
 
 
-def build_hint(cfg: dict) -> str:
-    """Words Whisper should expect, e.g. names and jargon, as an initial prompt."""
-    words = list(cfg.get("vocabulary", [])) + list(cfg.get("replacements", {}).values())
-    unique = list(dict.fromkeys(w.strip() for w in words if w and w.strip()))
+MAX_HINT_WORDS = 40
+
+
+def build_hint(cfg: dict, extra=()) -> str:
+    """Names and jargon Whisper should expect, as an initial prompt.
+
+    extra: more names, e.g. words read from the screen.
+    """
+    words = (list(cfg.get("vocabulary", [])) + list(cfg.get("replacements", {}).values())
+             + list(cfg.get("learned", {}).values()) + list(extra))
+    unique = list(dict.fromkeys(w.strip() for w in words if w and w.strip()))[:MAX_HINT_WORDS]
     return f"Vocabulary: {', '.join(unique)}." if unique else ""
 
 

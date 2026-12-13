@@ -136,6 +136,14 @@ class LivePreviewTest(unittest.TestCase):
 
 
 class BuildHintTest(unittest.TestCase):
+    def test_adds_learned_and_extra_names(self):
+        cfg = {"vocabulary": ["Dilshad"], "learned": {"the chat": "Tejas"}}
+        self.assertEqual(build_hint(cfg, ["Darshan", "Tejas"]), "Vocabulary: Dilshad, Tejas, Darshan.")
+
+    def test_capped_at_40_names(self):
+        hint = build_hint({}, [f"Name{i}" for i in range(100)])
+        self.assertEqual(hint.count(","), 39)
+
     def test_dedupes_vocab_and_replacements(self):
         cfg = {"vocabulary": ["Dilshad", "OpenAI"],
                "replacements": {"open ai": "OpenAI", "chat gpt": "ChatGPT"}}

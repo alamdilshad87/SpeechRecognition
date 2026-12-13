@@ -37,7 +37,11 @@ class App:
         self.cfg = self.store.load_config()
         self.ui_q: "queue.Queue" = queue.Queue()
         self.recorder = Recorder()
-        self.transcriber = None
+        self.transcriber = None          # Fast engine (Parakeet), loaded at start
+        self.accurate = None             # Accurate engine (Whisper), loaded when first needed
+        self._acc_loading = threading.Lock()
+        self._acc_busy = threading.Lock()  # one Whisper job at a time (dictation or re-check)
+        self.use_accurate = False
         self.live = None
         self.screen = None
         self.dictation_no = 0
@@ -60,10 +64,22 @@ class App:
         """Called by the dashboard after every change: takes effect on the next dictation."""
         self.cfg = cfg
         self.hint = build_hint(cfg)
+        if cfg.get("mode") == "accurate" and self.accurate is None:
+            threading.Thread(target=self._ensure_accurate, kwargs={"announce": True},
+                             daemon=True).start()
+
+    def status(self) -> dict:
+        """For the dashboard's status line."""
+        return {"mode": self.cfg.get("mode", "fast"),
+                "fast_ready": self.transcriber is not None,
+                "accurate_ready": self.accurate is not None,
+                "accurate_loading": self._acc_loading.locked(),
+                "learned": len(self.cfg.get("learned", {}))}
 
     def _start_dashboard(self):
         try:
-            self.dashboard = start_dashboard(self.store, self.reload_config)
+            self.dashboard = start_dashboard(self.store, self.reload_config,
+                                             recheck=self.recheck, status=self.status)
             print(f"[flow] dashboard: {DASHBOARD_URL}")
         except OSError as e:
             self.dashboard = None
@@ -83,6 +99,48 @@ class App:
         except Exception as e:  # noqa: BLE001
             print(f"[flow] model load failed: {e}", file=sys.stderr)
             self.ui("flash", "Model failed to load (see console)", 6)
+            return
+        if self.cfg.get("mode") == "accurate":
+            self._ensure_accurate(announce=True)
+
+    def _ensure_accurate(self, announce=False):
+        """Load the Accurate engine once; returns it, or None if it failed to load."""
+        with self._acc_loading:
+            if self.accurate is None:
+                name = self.cfg.get("accurate_model", "small.en")
+                if announce:
+                    self.ui("flash", "Loading Accurate mode…", 600)
+                try:
+                    from flow.transcriber import Transcriber
+                    self.accurate = Transcriber(name, self.cfg.get("device", "auto"),
+                                                self.cfg.get("compute_type", "int8"), "en",
+                                                self.cfg.get("cpu_threads", 0))
+                    print(f"[flow] accurate mode ready ({name})")
+                    if announce:
+                        self.ui("flash", "Accurate mode ready", 2)
+                except Exception as e:  # noqa: BLE001
+                    print(f"[flow] accurate model failed to load: {e}", file=sys.stderr)
+                    if announce:
+                        self.ui("flash", "Accurate mode failed to load (see console)", 4)
+            return self.accurate
+
+    def _acc_transcribe(self, audio, prompt=None) -> str:
+        with self._acc_busy:
+            return self.accurate.transcribe(audio, prompt)
+
+    def recheck(self, rid: str) -> str:
+        """Re-transcribe a saved recording with the Accurate engine (dashboard History)."""
+        audio = self.store.load_audio(rid)
+        if audio is None:
+            raise LookupError("This dictation has no saved recording")
+        if self._ensure_accurate() is None:
+            raise RuntimeError("the Accurate model failed to load")
+        raw = self._acc_transcribe(audio, build_hint(self.cfg))
+        terms = list(self.cfg.get("learned", {}).values()) + list(self.cfg.get("vocabulary", []))
+        text = clean(apply_terms(raw, terms)[0], self.cfg)
+        self.store.set_accurate(rid, text)
+        print(f"[flow] re-checked {rid}: {text!r}")
+        return text
 
     # ---------- UI thread plumbing ----------
     def ui(self, *msg):
@@ -161,9 +219,15 @@ class App:
         self.dictation_no += 1
         # Read names on screen while the user talks (background, never waited on long).
         self.screen = ScreenReader().start() if self.cfg.get("use_screen_words", True) else None
+        self.use_accurate = self.cfg.get("mode") == "accurate" and self.accurate is not None
+        if self.cfg.get("mode") == "accurate" and not self.use_accurate:
+            print("[flow] accurate mode still loading: using fast for this one")
+        # In Accurate mode the Fast engine still fills the live words box; the final text
+        # comes from one Whisper pass over the whole recording (see _process).
         if self.cfg.get("live_transcription", True):
             on_text = (lambda t: self.ui("live_text", t)) if self.cfg.get("live_preview", True) else None
-            self.live = LiveTranscriber(self.transcriber.transcribe, self.hint, on_text=on_text)
+            if not self.use_accurate or on_text:
+                self.live = LiveTranscriber(self.transcriber.transcribe, self.hint, on_text=on_text)
         try:
             self.recorder.start(self.live.feed if self.live else None)
         except Exception as e:  # noqa: BLE001
@@ -204,11 +268,18 @@ class App:
     def _process(self, audio, live=None):
         try:
             t0 = time.time()
-            if live:
+            terms = None
+            if self.use_accurate:
+                if live:  # live words are done; Whisper re-reads the whole recording
+                    live.cancel()
+                    threading.Thread(target=live.finish, daemon=True).start()
+                terms = self._known_terms()
+                raw = self._acc_transcribe(audio, build_hint(self.cfg, terms))
+            elif live:
                 raw = live.finish()
             else:
                 raw = self.transcriber.transcribe(audio, self.hint)
-            fixed, swaps = apply_terms(raw, self._known_terms())
+            fixed, swaps = apply_terms(raw, terms if terms is not None else self._known_terms())
             if swaps:
                 print(f"[flow] name fixes: {swaps}")
             text = clean(fixed, self.cfg)
@@ -221,7 +292,9 @@ class App:
                     EditWatcher(text, self._learn, lambda: self.dictation_no == n).start()
                 keep = self.cfg.get("keep_recordings", 100) > 0
                 self.store.append_history(raw, text, len(audio) / SAMPLE_RATE, dt,
-                                          audio if keep else None)
+                                          audio if keep else None,
+                                          mode="accurate" if self.use_accurate else "fast",
+                                          fixes=swaps)
                 print(f"[flow] ({dt:.2f}s) {text!r}")
             else:
                 self.ui("flash", "Didn't catch that", 1.5)
