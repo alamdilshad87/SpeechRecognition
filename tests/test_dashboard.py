@@ -95,5 +95,60 @@ class DashboardTest(unittest.TestCase):
                 self.assertEqual(self.req("GET", p)[0], 404)
 
 
+class RecheckStatusTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+        (self.dir / "config.json").write_text(json.dumps({"hotkey": "f8"}), encoding="utf-8")
+        self.store = Store(self.dir)
+        self.asked = []
+
+        def recheck(rid):
+            self.asked.append(rid)
+            if rid == "missing":
+                raise LookupError("no recording")
+            return "Accurate text."
+
+        self.server = start_dashboard(self.store, lambda c: None, port=0, recheck=recheck,
+                                      status=lambda: {"mode": "fast", "learned": 2})
+        self.plain = start_dashboard(self.store, lambda c: None, port=0)
+        self.port = self.server.server_address[1]
+
+    def tearDown(self):
+        for s in (self.server, self.plain):
+            s.shutdown()
+            s.server_close()
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def req(self, method, path, port=None, flow=True):
+        port = port or self.port
+        c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        headers = {"Host": f"localhost:{port}"}
+        if flow:
+            headers["X-Flow"] = "1"
+        c.request(method, path, headers=headers)
+        r = c.getresponse()
+        out = r.status, json.loads(r.read() or b"{}")
+        c.close()
+        return out
+
+    def test_status(self):
+        self.assertEqual(self.req("GET", "/api/status"), (200, {"mode": "fast", "learned": 2}))
+
+    def test_recheck(self):
+        self.assertEqual(self.req("POST", "/api/recheck/20261213-075626-aae5ce"),
+                         (200, {"accurate": "Accurate text."}))
+        self.assertEqual(self.asked, ["20261213-075626-aae5ce"])
+
+    def test_recheck_needs_header(self):
+        self.assertEqual(self.req("POST", "/api/recheck/abc", flow=False)[0], 403)
+        self.assertEqual(self.asked, [])
+
+    def test_recheck_missing_recording(self):
+        self.assertEqual(self.req("POST", "/api/recheck/missing")[0], 404)
+
+    def test_recheck_unavailable(self):
+        self.assertEqual(self.req("POST", "/api/recheck/abc", port=self.plain.server_address[1])[0], 503)
+
+
 if __name__ == "__main__":
     unittest.main()

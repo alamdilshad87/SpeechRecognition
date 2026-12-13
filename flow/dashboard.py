@@ -16,8 +16,13 @@ PAGE = Path(__file__).resolve().parent.parent / "dashboard" / "index.html"
 PORT = 5757
 
 
-def start_dashboard(store, on_config_change, port: int = PORT) -> ThreadingHTTPServer:
-    """Start serving in a background thread. on_config_change(cfg) runs after every change."""
+def start_dashboard(store, on_config_change, port: int = PORT, recheck=None,
+                    status=None) -> ThreadingHTTPServer:
+    """Start serving in a background thread. on_config_change(cfg) runs after every change.
+
+    recheck(id) -> text re-transcribes a recording with the Accurate model
+    (raises LookupError if there is no recording); status() -> dict for the status line.
+    """
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "Flow"
@@ -80,6 +85,8 @@ def start_dashboard(store, on_config_change, port: int = PORT) -> ThreadingHTTPS
                 return self._json(store.history())
             if path == "/api/config":
                 return self._json(store.load_config())
+            if path == "/api/status":
+                return self._json(status() if status else {})
             m = re.fullmatch(r"/audio/([^/]+)\.wav", path)
             if m:
                 p = store.audio_path(unquote(m.group(1)))
@@ -102,7 +109,11 @@ def start_dashboard(store, on_config_change, port: int = PORT) -> ThreadingHTTPS
         def do_POST(self):
             if not self._guard(write=True):
                 return
-            if urlparse(self.path).path != "/api/fix":
+            path = urlparse(self.path).path
+            m = re.fullmatch(r"/api/recheck/([^/]+)", path)
+            if m:
+                return self._recheck(unquote(m.group(1)))
+            if path != "/api/fix":
                 return self._err(404, "not found")
             try:
                 b = self._body()
@@ -111,6 +122,17 @@ def start_dashboard(store, on_config_change, port: int = PORT) -> ThreadingHTTPS
                 return self._err(400, str(e))
             self._changed(cfg)
             self._json(cfg)
+
+        def _recheck(self, rid):
+            if recheck is None:
+                return self._err(503, "re-check is not available")
+            try:
+                return self._json({"accurate": recheck(rid)})
+            except LookupError as e:
+                return self._err(404, str(e) or "no recording")
+            except Exception as e:  # noqa: BLE001
+                print(f"[flow] re-check failed: {e}")
+                return self._err(500, f"re-check failed: {e}")
 
         def do_DELETE(self):
             if not self._guard(write=True):

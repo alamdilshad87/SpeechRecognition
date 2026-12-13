@@ -59,6 +59,32 @@ class StoreTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.store.save_config({"learned": ["not", "a", "map"]})
 
+    # ---- accurate mode ----
+    def test_mode_and_fixes_saved(self):
+        self.store.append_history("pre anka", "Priyanka", 1.0, 0.2, mode="fast",
+                                  fixes=[("pre anka", "Priyanka")])
+        h = self.store.history()[0]
+        self.assertEqual(h["mode"], "fast")
+        self.assertEqual(h["fixes"], [["pre anka", "Priyanka"]])
+        self.store.save_config({"mode": "accurate", "accurate_model": "small.en"})
+        with self.assertRaises(ValueError):
+            self.store.save_config({"mode": "turbo"})
+
+    def test_set_accurate(self):
+        rec = self.store.append_history("one", "One.", 1.0, 0.2)
+        self.assertTrue(self.store.set_accurate(rec["id"], "Won."))
+        self.assertEqual(self.store.history()[0]["accurate"], "Won.")
+        self.assertFalse(self.store.set_accurate("20990101-000000-abcdef", "x"))
+
+    def test_load_audio(self):
+        audio = (np.sin(np.arange(16000) / 10) * 0.5).astype(np.float32)
+        rec = self.store.append_history("a", "A.", 1.0, 0.1, audio)
+        out = self.store.load_audio(rec["id"])
+        self.assertEqual(out.dtype, np.float32)
+        self.assertEqual(len(out), 16000)
+        self.assertLess(float(np.max(np.abs(out - audio))), 0.001)
+        self.assertIsNone(self.store.load_audio("nope"))
+
     # ---- history ----
     def test_append_and_read_newest_first(self):
         a = self.store.append_history("one", "One.", 1.0, 0.2)

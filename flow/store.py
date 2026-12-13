@@ -48,9 +48,12 @@ SCHEMA = {
     "snippets": _strmap,
     "learned": _strmap,
     "learn_from_edits": _bool,
+    "mode": lambda v: v in ("fast", "accurate"),
+    "accurate_model": lambda v: _str(v) and v.strip() != "",
     "use_screen_words": _bool,
 }
 DEFAULTS = {"live_preview": True, "keep_recordings": 100, "learned": {},
+            "mode": "fast", "accurate_model": "small.en",
             "learn_from_edits": True, "use_screen_words": True}
 _ID = re.compile(r"^[\w-]{1,64}$")
 
@@ -150,12 +153,18 @@ class Store:
                 out.append((line, None))
         return out
 
-    def append_history(self, raw, text, audio_s, proc_s, audio: np.ndarray | None = None) -> dict:
+    def append_history(self, raw, text, audio_s, proc_s, audio: np.ndarray | None = None,
+                       mode: str | None = None, fixes=None) -> dict:
+        """fixes: [(heard, written), ...] sound-alike name swaps made in this dictation."""
         with self._lock:
             rec = {"id": f"{datetime.now():%Y%m%d-%H%M%S}-{secrets.token_hex(3)}",
                    "time": datetime.now().isoformat(timespec="seconds"),
                    "raw": raw, "text": text,
                    "audio_s": round(float(audio_s), 2), "proc_s": round(float(proc_s), 2)}
+            if mode:
+                rec["mode"] = mode
+            if fixes:
+                rec["fixes"] = [list(f) for f in fixes]
             with open(self.history_path, "a", encoding="utf-8") as f:
                 f.write(json.dumps(rec, ensure_ascii=False) + "\n")
             if audio is not None and len(audio):
@@ -185,7 +194,28 @@ class Store:
                 p.unlink()
             return True
 
+    def set_accurate(self, rid: str, text: str) -> bool:
+        """Save the Accurate (re-checked) version of a dictation."""
+        with self._lock:
+            rows, found, out = self._read(), False, []
+            for line, r in rows:
+                if r and self._id_for(r) == rid:
+                    r = {**r, "id": rid, "accurate": text}
+                    line, found = json.dumps(r, ensure_ascii=False), True
+                out.append(line)
+            if found:
+                self._write_atomic(self.history_path, "".join(l + "\n" for l in out))
+            return found
+
     # ---------------- recordings ----------------
+    def load_audio(self, rid: str) -> np.ndarray | None:
+        p = self.audio_path(rid)
+        if not p:
+            return None
+        with wave.open(str(p), "rb") as w:
+            pcm = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16)
+        return pcm.astype(np.float32) / 32767
+
     def audio_path(self, rid: str) -> Path | None:
         if not isinstance(rid, str) or not _ID.match(rid):
             return None
