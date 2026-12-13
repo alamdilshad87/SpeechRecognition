@@ -25,6 +25,17 @@ A small pill at the bottom of the screen shows a live waveform while listening a
 While you talk, a box above the pill shows what Flow has heard so far, so mistakes are easy to spot.
 When you let go, the cleaned-up text is pasted. Turn it off in the dashboard (Settings → Show words while I speak).
 
+### Fast and Accurate modes
+Pick one on the dashboard's Home page:
+- **Fast** (default) uses Parakeet. Text arrives in under a second. Best for quick messages.
+- **Accurate** uses Whisper small. It hears names, accents and long stories better. Live words
+  still show while you talk; when you let go, Whisper reads the whole recording once, with
+  your learned words, vocabulary and on-screen names as hints. Wait: about 3 s for a sentence,
+  about 9 s for a one-minute story. The model loads the first time you switch to it.
+
+In **History**, any dictation with a recording has a **Re-check** button: it runs that recording
+through Accurate mode and shows the result under the original, with a Copy button.
+
 ### Learns your words by itself
 - **Names on screen.** When you start talking, Flow reads the window you're typing into and
   notes name-like words (Priyanka, OpenAI, Wispr Flow). If you say one and it's misheard as
@@ -38,8 +49,11 @@ When you let go, the cleaned-up text is pasted. Turn it off in the dashboard (Se
 
 ### Dashboard
 Open **http://localhost:5757**, or click the tray icon → **Open dashboard**. It only works on this laptop.
-- **Home**: words today and this week, time saved, how long you wait after letting go
-- **History**: every dictation; ▶ replay your voice; click a wrong word to fix it forever
+- **Home**: Fast/Accurate switch, words today and this week, time saved, wait after letting go
+- **History**: every dictation; Copy; ▶ replay your voice; Re-check in Accurate mode;
+  click a wrong word to fix it forever; names Flow fixed by itself are highlighted
+- The sidebar shows whether Flow is on, the mode, and how many words it has learned.
+  The page follows your Windows light/dark setting.
 - **Dictionary**: word fixes, snippets, vocabulary
 - **Settings**: hotkey, cleanup, sounds, speech engine
 
