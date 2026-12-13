@@ -46,6 +46,17 @@ def similarity(a: str, b: str) -> float:
     return 0.6 * fuzz.ratio(ka, kb) / 100 + 0.4 * fuzz.ratio(la, lb) / 100
 
 
+_LETTER_NAMES = dict(zip("abcdefghijklmnopqrstuvwxyz", (
+    "ay bee see dee ee ef jee aitch eye jay kay el em en oh pee queue ar es tee you vee "
+    "doubleyou ex why zed").split()))
+
+
+def _spelled(term: str) -> str:
+    """'SRM University' -> 'es ar em University': how an acronym is said aloud."""
+    return " ".join(" ".join(_LETTER_NAMES[c] for c in w.lower()) if 2 <= len(w) <= 6
+                    and w.isalpha() and w.isupper() else w for w in term.split())
+
+
 _TOKEN = re.compile(r"\S+")
 _EDGE = re.compile(r"^(\W*)(.*?)(\W*)$", re.S)
 
@@ -59,11 +70,15 @@ def apply_terms(text: str, terms: list, threshold: float = THRESHOLD):
     if not text or not terms:
         return text, []
     toks = [(m.start(), m.end(), _EDGE.match(m.group()).groups()) for m in _TOKEN.finditer(text)]
-    term_keys = {t: sound_key(t) for t in terms}
-    by_key = list(term_keys.values())
+    # Each term is matched as written and, for acronyms, as spoken letter by letter.
+    forms = {t: dict.fromkeys([t, _spelled(t)]) for t in terms}
     key_terms = {}
-    for t, k in term_keys.items():
-        key_terms.setdefault(k, []).append(t)
+    for t, fs in forms.items():
+        for f in fs:
+            key_terms.setdefault(sound_key(f), []).append((t, f))
+    by_key = list(key_terms)
+    max_n = min(5, max(len(f.split()) for fs in forms.values() for f in fs))
+    sizes = range(1, max(3, max_n) + 1)
 
     # Words that already spell a known term are right: nothing may swallow them.
     lower_terms = {t.lower() for t in terms}
@@ -76,7 +91,7 @@ def apply_terms(text: str, terms: list, threshold: float = THRESHOLD):
 
     cands = []
     for i in range(len(toks)):
-        for n in (1, 2, 3):
+        for n in sizes:
             j = i + n
             if j > len(toks):
                 break
@@ -91,19 +106,19 @@ def apply_terms(text: str, terms: list, threshold: float = THRESHOLD):
             wkey = sound_key(core)
             for _k, _score, idx in process.extract(wkey, by_key, scorer=fuzz.ratio,
                                                     score_cutoff=70, limit=3):
-                for term in key_terms[by_key[idx]]:
+                for term, form in key_terms[by_key[idx]]:
                     if core.lower() == term.lower():
                         continue  # already right; never re-case a real word
-                    if len(term.split()) not in range(n - 1, n + 2):
+                    if len(form.split()) not in range(n - 1, n + 2):
                         continue
-                    lc, lt = _letters(core), _letters(term)
-                    if lc == lt and core.replace(" ", "") == term.replace(" ", ""):
+                    lc, lt = _letters(core), _letters(form)
+                    if lc == _letters(term) and core.replace(" ", "") == term.replace(" ", ""):
                         continue
-                    if wkey[:1] != term_keys[term][:1]:
+                    if wkey[:1] != by_key[idx][:1]:
                         continue
                     if min(len(lc), len(lt)) / max(len(lc), len(lt)) < 0.6:
                         continue
-                    score = similarity(core, term)
+                    score = similarity(core, form)
                     if score >= threshold:
                         cands.append((score, n, i, j, term, core))
 
@@ -162,3 +177,30 @@ def screen_terms(text: str, limit: int = 300) -> list:
         else:
             run = []
     return [t for t, _ in counts.most_common(limit)]
+
+
+def about_terms(text: str, limit: int = 100) -> list:
+    """Names in the user's "About me" text: capitalised words and runs of up to 3.
+
+    Unlike screen_terms, a name at the start of a sentence counts: people write
+    "Dilshad here." about themselves.
+    """
+    out = []
+    for line in (text or "").splitlines():
+        run = []
+        for m in re.finditer(r"[A-Za-z][A-Za-z0-9'’-]*|[^\sA-Za-z]+|\s+", line):
+            w = m.group()
+            if w.isspace() and w == " " and run:
+                continue
+            ok = (w[0].isalpha() and len(w) >= 2 and w.lower() not in STOP
+                  and "'" not in w and "’" not in w
+                  and (w[0].isupper() or any(c.isupper() for c in w[1:])))
+            if ok and len(run) < 3:
+                run.append(w)
+                continue
+            if run:
+                out.append(" ".join(run))
+            run = [w] if ok else []
+        if run:
+            out.append(" ".join(run))
+    return [t for t in dict.fromkeys(out) if len(_letters(t)) >= 3][:limit]

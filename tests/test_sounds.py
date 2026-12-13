@@ -1,6 +1,6 @@
 import unittest
 
-from flow.sounds import THRESHOLD, apply_terms, screen_terms, similarity, sound_key
+from flow.sounds import THRESHOLD, about_terms, apply_terms, screen_terms, similarity, sound_key
 
 
 class SoundKey(unittest.TestCase):
@@ -66,6 +66,37 @@ class ScreenTerms(unittest.TestCase):
     def test_short_and_empty(self):
         self.assertEqual(screen_terms(""), [])
         self.assertNotIn("Al", screen_terms("then Al said hi"))
+
+
+class AboutTerms(unittest.TestCase):
+    TEXT = ("I'm Dilshad. I studied at SRM University in Chennai. "
+            "My friends are Deepa, Soni and Riya. I build apps with OpenAI.")
+
+    def test_keeps_names_and_places(self):
+        terms = about_terms(self.TEXT)
+        for t in ["Dilshad", "SRM University", "Chennai", "Deepa", "Soni", "Riya", "OpenAI"]:
+            self.assertIn(t, terms)
+
+    def test_drops_ordinary_words(self):
+        terms = about_terms(self.TEXT)
+        for t in ["I'm", "My", "I"]:
+            self.assertNotIn(t, terms)
+
+    def test_one_per_line_list(self):
+        self.assertEqual(about_terms("Dilshad\nSRM University\n"), ["Dilshad", "SRM University"])
+
+    def test_empty(self):
+        self.assertEqual(about_terms(""), [])
+
+
+class Acronyms(unittest.TestCase):
+    def test_heard_as_a_word(self):
+        out, _ = apply_terms("I just graduated from Sarum University.", ["SRM University"])
+        self.assertEqual(out, "I just graduated from SRM University.")
+
+    def test_heard_letter_by_letter(self):
+        out, _ = apply_terms("I studied at es ar em University", ["SRM University"])
+        self.assertEqual(out, "I studied at SRM University")
 
 
 if __name__ == "__main__":
