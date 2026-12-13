@@ -120,7 +120,13 @@ def apply_terms(text: str, terms: list, threshold: float = THRESHOLD):
                         continue
                     score = similarity(core, form)
                     if score >= threshold:
-                        cands.append((score, n, i, j, term, core))
+                        # A small word at the edge ("at Saruman University") loses to
+                        # the window without it, so it's only eaten when it's part of
+                        # the mishearing ("the jazz" -> Tejas).
+                        tw = term.lower().split()
+                        edge = (words[0] in STOP and words[0] != tw[0]) or (
+                            words[-1] in STOP and words[-1] != tw[-1])
+                        cands.append((score - (0.1 if edge else 0), n, i, j, term, core))
 
     cands.sort(key=lambda c: (-c[0], -c[1]))
     taken, chosen = set(exact), []

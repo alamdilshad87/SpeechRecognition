@@ -94,6 +94,11 @@ class Acronyms(unittest.TestCase):
         out, _ = apply_terms("I just graduated from Sarum University.", ["SRM University"])
         self.assertEqual(out, "I just graduated from SRM University.")
 
+    def test_keeps_small_word_before_name(self):
+        out, swaps = apply_terms("So my last day at Saruman University was normal.", ["SRM University"])
+        self.assertEqual(out, "So my last day at SRM University was normal.")
+        self.assertEqual(swaps, [("Saruman University", "SRM University")])
+
     def test_heard_letter_by_letter(self):
         out, _ = apply_terms("I studied at es ar em University", ["SRM University"])
         self.assertEqual(out, "I studied at SRM University")
