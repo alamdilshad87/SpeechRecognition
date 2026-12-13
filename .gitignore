@@ -1,0 +1,13 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Personal data (created on first run, never committed)
+config.json
+history.jsonl
+recordings/
+voicetest/
+
+# Local notes
+docs/

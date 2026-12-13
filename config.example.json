@@ -1,0 +1,28 @@
+{
+  "hotkey": "ctrl+windows",
+  "tap_to_lock_ms": 300,
+  "engine": "parakeet",
+  "parakeet_model": "nemo-parakeet-tdt-0.6b-v3",
+  "model": "base.en",
+  "device": "auto",
+  "compute_type": "int8",
+  "language": "en",
+  "live_transcription": true,
+  "cpu_threads": 0,
+  "remove_fillers": true,
+  "restore_clipboard": true,
+  "min_duration_s": 0.3,
+  "sound_cues": true,
+  "vocabulary": [],
+  "replacements": {
+    "open ai": "OpenAI",
+    "chat gpt": "ChatGPT"
+  },
+  "snippets": {
+    "my sign off": "Best regards,\nYour Name"
+  },
+  "live_preview": true,
+  "keep_recordings": 100,
+  "learn_from_edits": true,
+  "use_screen_words": true
+}
