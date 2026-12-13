@@ -134,6 +134,11 @@ class RecheckStatusTest(unittest.TestCase):
     def test_status(self):
         self.assertEqual(self.req("GET", "/api/status"), (200, {"mode": "fast", "learned": 2}))
 
+    def test_about_terms(self):
+        self.store.save_config({"about_me": "I'm Dilshad from SRM University."})
+        self.assertEqual(self.req("GET", "/api/about_terms"),
+                         (200, {"terms": ["Dilshad", "SRM University"]}))
+
     def test_recheck(self):
         self.assertEqual(self.req("POST", "/api/recheck/20261213-075626-aae5ce"),
                          (200, {"accurate": "Accurate text."}))

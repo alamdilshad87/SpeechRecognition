@@ -37,6 +37,18 @@ class StoreTest(unittest.TestCase):
                     self.store.save_config(patch)
         self.assertEqual((self.dir / "config.json").read_text(encoding="utf-8"), before)
 
+    def test_about_me_and_auto_recheck_settings(self):
+        cfg = self.store.load_config()
+        self.assertEqual(cfg["about_me"], "")
+        self.assertTrue(cfg["auto_recheck"])
+        self.assertEqual(cfg["auto_recheck_s"], 15)
+        cfg = self.store.save_config({"about_me": "I'm Dilshad.", "auto_recheck": False,
+                                      "auto_recheck_s": 20})
+        self.assertEqual(cfg["about_me"], "I'm Dilshad.")
+        for patch in ({"about_me": 3}, {"about_me": "x" * 2001}, {"auto_recheck": "yes"}):
+            with self.subTest(patch=patch), self.assertRaises(ValueError):
+                self.store.save_config(patch)
+
     def test_add_fix(self):
         self.store.add_fix("  Acclimation ", "recognition")
         self.assertEqual(self.store.load_config()["replacements"]["acclimation"], "recognition")

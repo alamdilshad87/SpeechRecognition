@@ -152,6 +152,13 @@ class BuildHintTest(unittest.TestCase):
     def test_empty(self):
         self.assertEqual(build_hint({}), "")
 
+    def test_about_me_comes_first(self):
+        cfg = {"about_me": "I'm Dilshad from SRM University.", "vocabulary": ["Deepa"]}
+        self.assertEqual(build_hint(cfg), "I'm Dilshad from SRM University. Vocabulary: Deepa.")
+
+    def test_about_me_trimmed(self):
+        self.assertLessEqual(len(build_hint({"about_me": "word " * 400})), 600)
+
 
 if __name__ == "__main__":
     unittest.main()

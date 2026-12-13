@@ -85,6 +85,9 @@ def start_dashboard(store, on_config_change, port: int = PORT, recheck=None,
                 return self._json(store.history())
             if path == "/api/config":
                 return self._json(store.load_config())
+            if path == "/api/about_terms":
+                from flow.sounds import about_terms
+                return self._json({"terms": about_terms(store.load_config().get("about_me", ""))})
             if path == "/api/status":
                 return self._json(status() if status else {})
             m = re.fullmatch(r"/audio/([^/]+)\.wav", path)

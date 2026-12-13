@@ -24,5 +24,8 @@
   "live_preview": true,
   "keep_recordings": 100,
   "learn_from_edits": true,
-  "use_screen_words": true
+  "use_screen_words": true,
+  "about_me": "",
+  "auto_recheck": true,
+  "auto_recheck_s": 15
 }

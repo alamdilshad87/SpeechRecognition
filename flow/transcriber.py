@@ -3,6 +3,7 @@ import numpy as np
 
 
 MAX_HINT_WORDS = 40
+MAX_ABOUT_CHARS = 400  # Whisper only reads the last ~224 tokens of a prompt
 
 
 def build_hint(cfg: dict, extra=()) -> str:
@@ -13,7 +14,9 @@ def build_hint(cfg: dict, extra=()) -> str:
     words = (list(cfg.get("vocabulary", [])) + list(cfg.get("replacements", {}).values())
              + list(cfg.get("learned", {}).values()) + list(extra))
     unique = list(dict.fromkeys(w.strip() for w in words if w and w.strip()))[:MAX_HINT_WORDS]
-    return f"Vocabulary: {', '.join(unique)}." if unique else ""
+    about = " ".join((cfg.get("about_me") or "").split())[:MAX_ABOUT_CHARS]
+    vocab = f"Vocabulary: {', '.join(unique)}." if unique else ""
+    return " ".join(p for p in (about, vocab) if p)
 
 
 class Transcriber:

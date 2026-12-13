@@ -51,10 +51,14 @@ SCHEMA = {
     "mode": lambda v: v in ("fast", "accurate"),
     "accurate_model": lambda v: _str(v) and v.strip() != "",
     "use_screen_words": _bool,
+    "about_me": lambda v: _str(v) and len(v) <= 2000,
+    "auto_recheck": _bool,
+    "auto_recheck_s": _num,
 }
 DEFAULTS = {"live_preview": True, "keep_recordings": 100, "learned": {},
             "mode": "fast", "accurate_model": "small.en",
-            "learn_from_edits": True, "use_screen_words": True}
+            "learn_from_edits": True, "use_screen_words": True,
+            "about_me": "", "auto_recheck": True, "auto_recheck_s": 15}
 _ID = re.compile(r"^[\w-]{1,64}$")
 
 

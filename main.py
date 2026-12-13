@@ -22,7 +22,7 @@ from flow.dashboard import PORT, start_dashboard
 from flow.inserter import insert_text
 from flow.overlay import Overlay
 from flow.screen import EditWatcher, ScreenReader
-from flow.sounds import apply_terms
+from flow.sounds import about_terms, apply_terms
 from flow.store import Store
 from flow.streaming import LiveTranscriber
 from flow.transcriber import build_hint
@@ -128,15 +128,18 @@ class App:
         with self._acc_busy:
             return self.accurate.transcribe(audio, prompt)
 
-    def recheck(self, rid: str) -> str:
-        """Re-transcribe a saved recording with the Accurate engine (dashboard History)."""
+    def recheck(self, rid: str, extra=()) -> str:
+        """Re-transcribe a saved recording with the Accurate engine.
+
+        extra: names known when it was dictated (e.g. from the screen then).
+        """
         audio = self.store.load_audio(rid)
         if audio is None:
             raise LookupError("This dictation has no saved recording")
         if self._ensure_accurate() is None:
             raise RuntimeError("the Accurate model failed to load")
-        raw = self._acc_transcribe(audio, build_hint(self.cfg))
-        terms = list(self.cfg.get("learned", {}).values()) + list(self.cfg.get("vocabulary", []))
+        raw = self._acc_transcribe(audio, build_hint(self.cfg, extra))
+        terms = list(extra) + self._saved_terms()
         text = clean(apply_terms(raw, terms)[0], self.cfg)
         self.store.set_accurate(rid, text)
         print(f"[flow] re-checked {rid}: {text!r}")
@@ -279,7 +282,9 @@ class App:
                 raw = live.finish()
             else:
                 raw = self.transcriber.transcribe(audio, self.hint)
-            fixed, swaps = apply_terms(raw, terms if terms is not None else self._known_terms())
+            if terms is None:
+                terms = self._known_terms()
+            fixed, swaps = apply_terms(raw, terms)
             if swaps:
                 print(f"[flow] name fixes: {swaps}")
             text = clean(fixed, self.cfg)
@@ -291,11 +296,15 @@ class App:
                     n = self.dictation_no
                     EditWatcher(text, self._learn, lambda: self.dictation_no == n).start()
                 keep = self.cfg.get("keep_recordings", 100) > 0
-                self.store.append_history(raw, text, len(audio) / SAMPLE_RATE, dt,
+                rec = self.store.append_history(raw, text, len(audio) / SAMPLE_RATE, dt,
                                           audio if keep else None,
                                           mode="accurate" if self.use_accurate else "fast",
                                           fixes=swaps)
                 print(f"[flow] ({dt:.2f}s) {text!r}")
+                if (keep and not self.use_accurate and self.cfg.get("auto_recheck", True)
+                        and len(audio) / SAMPLE_RATE >= self.cfg.get("auto_recheck_s", 15)):
+                    threading.Thread(target=self._auto_recheck, args=(rec["id"], terms),
+                                     daemon=True).start()
             else:
                 self.ui("flash", "Didn't catch that", 1.5)
         except Exception as e:  # noqa: BLE001
@@ -305,11 +314,27 @@ class App:
             self.busy = False
             self.ui("state", "idle")
 
+    def _saved_terms(self) -> list:
+        """Names the user gave or taught: About me + learned + vocabulary."""
+        return (about_terms(self.cfg.get("about_me", "")) + list(self.cfg.get("learned", {}).values())
+                + list(self.cfg.get("vocabulary", [])))
+
     def _known_terms(self) -> list:
-        """Names Flow can swap misheard words for: screen + learned + vocabulary."""
+        """Names Flow can swap misheard words for: screen + About me + learned + vocabulary."""
         screen, self.screen = self.screen, None
         terms = screen.terms(wait_s=0.3) if screen else []
-        return terms + list(self.cfg.get("learned", {}).values()) + list(self.cfg.get("vocabulary", []))
+        return terms + self._saved_terms()
+
+    def _auto_recheck(self, rid: str, terms):
+        """Long Fast dictation: quietly make an Accurate version for History."""
+        saved = set(self._saved_terms())
+        try:
+            text = self.recheck(rid, [t for t in terms if t not in saved])
+        except Exception as e:  # noqa: BLE001
+            print(f"[flow] auto re-check failed: {e}", file=sys.stderr)
+            return
+        if text and not self.busy:
+            self.ui("flash", "Better version saved in History", 2.5)
 
     def _learn(self, wrong: str, right: str):
         try:

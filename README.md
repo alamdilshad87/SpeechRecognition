@@ -35,8 +35,14 @@ Pick one on the dashboard's Home page:
 
 In **History**, any dictation with a recording has a **Re-check** button: it runs that recording
 through Accurate mode and shows the result under the original, with a Copy button.
+In Fast mode, dictations longer than 15 seconds are re-checked automatically in the background
+(Settings → "Re-check long dictations"). You get the fast text right away; the better version
+appears in History a few seconds later.
 
 ### Learns your words by itself
+- **About me.** Dashboard → Dictionary has a box for a few lines about you: your name, college,
+  city, the people you talk about. Flow expects those names from the very first dictation and
+  fixes sound-alikes ("Sarum University" → SRM University; acronyms said letter by letter work too).
 - **Names on screen.** When you start talking, Flow reads the window you're typing into and
   notes name-like words (Priyanka, OpenAI, Wispr Flow). If you say one and it's misheard as
   something that sounds alike ("pre anka"), Flow writes it the way it appears on screen.

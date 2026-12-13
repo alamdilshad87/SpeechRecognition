@@ -322,7 +322,15 @@ async function dictionary() {
   cfg = await api("/api/config");
   const reps = Object.entries(cfg.replacements || {}), snips = Object.entries(cfg.snippets || {});
   const learned = Object.entries(cfg.learned || {});
+  const about = await api("/api/about_terms");
   return `<h1>Dictionary</h1><p class="sub">Flow learns your words by itself. You can also teach it here; changes work on your very next dictation.</p>
+    <h2>About me <span class="muted" style="font-weight:400">— a few lines so Flow knows your names from the first try</span></h2>
+    <div class="card"><textarea id="about" rows="4" maxlength="2000" style="width:100%;box-sizing:border-box"
+      placeholder="e.g. I'm Dilshad. I studied at SRM University in Chennai. My friends are Deepa, Soni and Riya.">${esc(cfg.about_me || "")}</textarea>
+      <div class="addrow" style="grid-template-columns:1fr auto;margin-top:8px"><span class="muted" id="aboutnames">${
+        about.terms.length ? "Flow will expect: " + about.terms.map(esc).join(", ") : "Write names with capital letters, like you would in a message."}</span>
+        <button class="btn primary" id="aboutsave">Save</button></div>
+      <div class="note">Your name, college, city, people you talk about, words from your work. It stays on this laptop.</div></div>
     <h2>Learned automatically <span class="muted" style="font-weight:400">— from words you corrected after Flow typed them</span></h2>
     <div class="card"><table><tr><th>Flow heard</th><th></th><th>You meant</th><th></th></tr>
       ${learned.length ? learned.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="arrow">→</td><td>${esc(v)}</td><td class="act"><button class="btn ghost small" data-rmlearn="${esc(k)}" title="Forget">✕</button></td></tr>`).join("")
@@ -345,6 +353,8 @@ async function dictionary() {
       <div class="note">Flow swaps sound-alike words for these, e.g. "pre anka" → Priyanka.</div></div>`;
 }
 function bindDictionary() {
+  $("#aboutsave").onclick = async () => {
+    if (await saveCfg({ about_me: $("#about").value.trim() }, "Saved — used from your next dictation")) refresh(); };
   const refresh = () => show("dictionary");
   const enter = (ids, fn) => ids.forEach(id => $(id).addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); fn(); } }));
   const addRep = async () => { const k = $("#rk").value.trim().toLowerCase(), v = $("#rv").value.trim();
@@ -371,6 +381,7 @@ function bindDictionary() {
 const TOGGLES = [
   ["learn_from_edits", "Learn from my edits", "When you correct a word Flow typed, it remembers the fix. Only the corrected words are saved."],
   ["use_screen_words", "Use names on my screen", "Spells names the way they appear in the app you're typing into. Screen text is never saved."],
+  ["auto_recheck", "Re-check long dictations", "In Fast mode, anything over 15 seconds is checked again with the Accurate model in the background. The better version appears in History."],
   ["live_preview", "Show words while I speak", "A box above the pill shows the text as you talk."],
   ["live_transcription", "Transcribe while I speak", "Makes text appear faster after you let go. Live words need this on."],
   ["remove_fillers", "Clean up as I speak", "Removes um/uh, repeated words, false starts, and handles \"no wait\" corrections."],
