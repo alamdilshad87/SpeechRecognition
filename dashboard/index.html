@@ -9,6 +9,16 @@
     --bg: #f6f5f2; --panel: #ffffff; --ink: #1c1c1f; --muted: #6b6b73; --line: #e6e4df;
     --accent: #3b5bdb; --accent-soft: #e8ecfd; --del: #c92a2a; --del-bg: #fdecec;
     --add: #2b8a3e; --add-bg: #e9f7ec; --radius: 12px;
+    --hover: #ecebe7; --field: #ffffff; --off: #d5d3ce; --note: #fff8e6; --note-line: #f3e2b3;
+    --mark: #fff1bf; --ok: #2b8a3e; --shadow: 0 1px 2px rgba(0,0,0,.06);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #141417; --panel: #1d1d22; --ink: #ececf0; --muted: #9a9aa6; --line: #2e2e36;
+      --accent: #7c93ff; --accent-soft: #262c4a; --del: #ff8787; --del-bg: #3a2024;
+      --add: #69db7c; --add-bg: #1d3324; --hover: #24242b; --field: #17171b; --off: #3a3a44;
+      --note: #2d2717; --note-line: #4a3f1f; --mark: #4a3f12; --ok: #69db7c; --shadow: none;
+    }
   }
   * { box-sizing: border-box; }
   body { margin: 0; font: 14px/1.5 "Segoe UI", system-ui, sans-serif; color: var(--ink); background: var(--bg); }
@@ -18,8 +28,8 @@
   .brand svg { width: 30px; height: 30px; }
   nav button { display: flex; width: 100%; align-items: center; gap: 10px; border: 0; background: none;
     padding: 9px 10px; border-radius: 8px; font: inherit; color: var(--muted); cursor: pointer; text-align: left; }
-  nav button:hover { background: #ecebe7; color: var(--ink); }
-  nav button.on { background: var(--panel); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+  nav button:hover { background: var(--hover); color: var(--ink); }
+  nav button.on { background: var(--panel); color: var(--ink); font-weight: 600; box-shadow: var(--shadow); }
   nav .foot { position: absolute; bottom: 20px; left: 24px; right: 14px; color: var(--muted); font-size: 12px; }
   main { padding: 34px 44px 60px; max-width: 980px; }
   h1 { font-size: 26px; margin: 0 0 4px; letter-spacing: -.01em; }
@@ -43,20 +53,21 @@
   .entry { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 18px; margin-bottom: 10px; }
   .entry .meta { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 12px; margin-bottom: 6px; }
   .entry .meta .sp { flex: 1; }
-  .entry .text { font-size: 15px; white-space: pre-wrap; }
+  .entry .text { font-size: 16px; line-height: 1.65; white-space: pre-wrap; }
   .w { cursor: pointer; border-radius: 4px; padding: 0 1px; }
   .w:hover { background: var(--accent-soft); color: var(--accent); }
   .heard { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line); font-size: 13px; color: var(--muted); }
   .heard .del { color: var(--del); background: var(--del-bg); text-decoration: line-through; border-radius: 3px; padding: 0 2px; }
   .heard .add { color: var(--add); background: var(--add-bg); border-radius: 3px; padding: 0 2px; }
-  .btn { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 6px 12px; font: inherit; cursor: pointer; }
-  .btn:hover { border-color: #cfcdc7; }
+  .btn { border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 8px; padding: 6px 12px; font: inherit; cursor: pointer; }
+  .btn:hover { border-color: var(--muted); }
+  .btn:disabled { opacity: .6; cursor: wait; }
   .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
   .btn.small { padding: 2px 9px; font-size: 12px; }
   .btn.ghost { border-color: transparent; background: none; color: var(--muted); }
   .btn.ghost:hover { color: var(--del); }
   input[type=text], input[type=number], select, textarea { font: inherit; border: 1px solid var(--line); border-radius: 8px;
-    padding: 7px 10px; background: #fff; color: var(--ink); width: 100%; }
+    padding: 7px 10px; background: var(--field); color: var(--ink); width: 100%; }
   input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
   .toolbar { display: flex; gap: 10px; margin-bottom: 14px; }
   table { width: 100%; border-collapse: collapse; }
@@ -74,11 +85,11 @@
   .set .d { color: var(--muted); font-size: 12px; }
   .switch { position: relative; width: 40px; height: 22px; justify-self: end; }
   .switch input { opacity: 0; width: 0; height: 0; }
-  .switch span { position: absolute; inset: 0; background: #d5d3ce; border-radius: 999px; transition: .15s; cursor: pointer; }
+  .switch span { position: absolute; inset: 0; background: var(--off); border-radius: 999px; transition: .15s; cursor: pointer; }
   .switch span:before { content: ""; position: absolute; width: 16px; height: 16px; left: 3px; top: 3px; background: #fff; border-radius: 50%; transition: .15s; }
   .switch input:checked + span { background: var(--accent); }
   .switch input:checked + span:before { transform: translateX(18px); }
-  .note { background: #fff8e6; border: 1px solid #f3e2b3; border-radius: 8px; padding: 8px 12px; font-size: 13px; margin-top: 10px; }
+  .note { background: var(--note); border: 1px solid var(--note-line); border-radius: 8px; padding: 8px 12px; font-size: 13px; margin-top: 10px; }
   .pop { position: fixed; z-index: 10; background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
     box-shadow: 0 8px 28px rgba(0,0,0,.14); padding: 12px; width: 320px; }
   .pop .lbl { font-size: 12px; color: var(--muted); margin: 0 0 4px; }
@@ -88,14 +99,32 @@
   .toast.show { opacity: 1; }
   .toast.err { background: var(--del); }
   .hidden { display: none; }
+  .status { margin: 18px 4px 0; padding: 10px 12px; border-radius: 10px; background: var(--panel);
+    border: 1px solid var(--line); font-size: 12px; color: var(--muted); line-height: 1.6; }
+  .status b { color: var(--ink); font-weight: 600; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--del); margin-right: 6px; }
+  .dot.on { background: var(--ok); }
+  .modes { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .mode { text-align: left; border: 2px solid var(--line); background: var(--panel); color: var(--ink);
+    border-radius: var(--radius); padding: 14px 16px; cursor: pointer; font: inherit; }
+  .mode:hover { border-color: var(--muted); }
+  .mode.on { border-color: var(--accent); background: var(--accent-soft); }
+  .mode b { font-size: 15px; }
+  .mode .d { color: var(--muted); font-size: 13px; margin-top: 2px; }
+  .badge { font-size: 11px; padding: 1px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); }
+  mark.fix { background: var(--mark); color: inherit; border-radius: 3px; padding: 0 2px; }
+  .acc { margin-top: 10px; padding: 10px 12px; border-radius: 8px; background: var(--accent-soft); }
+  .acc .h { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--accent); font-weight: 600; margin-bottom: 4px; }
+  .acc .h .sp { flex: 1; }
+  .acc .t { font-size: 16px; line-height: 1.65; white-space: pre-wrap; }
 </style>
 </head>
 <body>
 <div class="app">
   <nav>
     <div class="brand">
-      <svg viewBox="0 0 64 64"><rect x="4" y="18" width="56" height="28" rx="14" fill="#1c1c1f"/>
-        <g stroke="#fff" stroke-width="3" stroke-linecap="round"><line x1="18" y1="29" x2="18" y2="35"/>
+      <svg viewBox="0 0 64 64"><rect x="4" y="18" width="56" height="28" rx="14" fill="var(--ink)"/>
+        <g stroke="var(--bg)" stroke-width="3" stroke-linecap="round"><line x1="18" y1="29" x2="18" y2="35"/>
         <line x1="25" y1="25" x2="25" y2="39"/><line x1="32" y1="22" x2="32" y2="42"/>
         <line x1="39" y1="25" x2="39" y2="39"/><line x1="46" y1="29" x2="46" y2="35"/></g></svg>
       Flow
@@ -104,6 +133,7 @@
     <button data-page="history">☰ &nbsp;History</button>
     <button data-page="dictionary">Aa &nbsp;Dictionary</button>
     <button data-page="settings">⚙ &nbsp;Settings</button>
+    <div class="status" id="status"><span class="dot"></span>Checking…</div>
     <div class="foot">Everything stays on this laptop.</div>
   </nav>
   <main id="main"></main>
@@ -120,6 +150,19 @@ async function api(path, opts = {}) {
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(data.error || r.statusText);
   return data;
+}
+async function refreshStatus() {
+  const el = $("#status");
+  try {
+    const st = await (await fetch("/api/status", { cache: "no-store" })).json();
+    const mode = st.mode === "accurate"
+      ? (st.accurate_ready ? "Accurate mode" : "Accurate mode <span class=\"muted\">(loading…)</span>") : "Fast mode";
+    el.innerHTML = `<span class="dot on"></span><b>Flow is on</b><br>${mode}<br>${st.learned || 0} learned word${st.learned === 1 ? "" : "s"}`;
+  } catch { el.innerHTML = `<span class="dot"></span><b>Flow is off</b><br>Start it with run.bat`; }
+}
+setInterval(refreshStatus, 3000);
+async function copyText(t) {
+  try { await navigator.clipboard.writeText(t); toast("Copied"); } catch { toast("Couldn't copy", true); }
 }
 function toast(msg, err) {
   const t = $("#toast"); t.textContent = msg; t.className = "toast show" + (err ? " err" : "");
@@ -146,6 +189,13 @@ async function home() {
   const day = d => new Date(d + "T00:00").toLocaleDateString([], { weekday: "short" });
   return `
     <h1>Welcome back</h1><p class="sub">Hold <b>${esc(prettyKey(cfg.hotkey))}</b> anywhere, speak, and let go.</p>
+    <div class="modes">
+      <button class="mode ${cfg.mode !== "accurate" ? "on" : ""}" data-mode="fast"><b>⚡ Fast</b>
+        <div class="d">Text in under a second. Best for quick messages.</div></button>
+      <button class="mode ${cfg.mode === "accurate" ? "on" : ""}" data-mode="accurate"><b>🎯 Accurate</b>
+        <div class="d">Hears names and long stories better. About 3 s after you let go, longer for long stories.</div></button>
+    </div>
+    <h2>Your numbers</h2>
     <div class="cards">
       <div class="card"><div class="k">Words today</div><div class="v">${s.today.words}</div><div class="s">${s.today.count} dictations</div></div>
       <div class="card"><div class="k">This week</div><div class="v">${s.week.words}</div><div class="s">${s.week.count} dictations</div></div>
@@ -165,34 +215,71 @@ async function home() {
 }
 function prettyKey(k) { return (k || "").split("+").map(p => p === "windows" ? "Win" : p[0].toUpperCase() + p.slice(1)).join("+"); }
 
+document.addEventListener("click", async e => {
+  const m = e.target.closest("[data-mode]");
+  if (!m || m.classList.contains("on")) return;
+  if (await saveCfg({ mode: m.dataset.mode }, m.dataset.mode === "accurate"
+      ? "Accurate mode on — loading it (first time ~10 s)" : "Fast mode on")) {
+    document.querySelectorAll("[data-mode]").forEach(b => b.classList.toggle("on", b === m));
+    setTimeout(refreshStatus, 300);
+  }
+});
+
 /* ---------------- History ---------------- */
 let histCache = [];
 async function historyPage() {
   histCache = await api("/api/history");
   setTimeout(() => { $("#q").addEventListener("input", renderHist); renderHist(); }, 0);
-  return `<h1>History</h1><p class="sub">Click any wrong word to teach Flow the right one. "What it heard" shows the raw engine output: <span style="color:var(--del)">red</span> was removed by cleanup, <span style="color:var(--add)">green</span> was added.</p>
+  return `<h1>History</h1><p class="sub">Click any wrong word to teach Flow the right one. <mark class="fix">Highlighted</mark> names were fixed automatically. Long one came out messy? <b>Re-check</b> runs it again in Accurate mode.</p>
     <div class="toolbar"><input type="text" id="q" placeholder="Search your dictations…"></div><div id="hist"></div>`;
 }
 function renderHist() {
   const q = ($("#q")?.value || "").toLowerCase();
   const rows = histCache.filter(h => !q || h.text.toLowerCase().includes(q) || h.raw.toLowerCase().includes(q));
   $("#hist").innerHTML = rows.length ? rows.map(h => {
-    const words = h.text.split(/(\s+)/).map(w => /\s/.test(w) || !w ? esc(w) : `<span class="w" data-w="${esc(w)}">${esc(w)}</span>`).join("");
+    const fixed = new Set((h.fixes || []).flatMap(([, to]) => to.toLowerCase().split(/\s+/)));
+    const bare = w => w.toLowerCase().replace(/^[^\w']+|[^\w']+$/g, "");
+    const heardOf = w => (h.fixes || []).find(([, to]) => to.toLowerCase().split(/\s+/).includes(bare(w)))?.[0];
+    const words = h.text.split(/(\s+)/).map(w => {
+      if (/\s/.test(w) || !w) return esc(w);
+      const span = `<span class="w" data-w="${esc(w)}">${esc(w)}</span>`;
+      return fixed.has(bare(w)) ? `<mark class="fix" title="Heard &quot;${esc(heardOf(w))}&quot;">${span}</mark>` : span;
+    }).join("");
     const changed = h.diff.some(d => d.op !== "same");
     const heard = h.diff.map(d => d.op === "same" ? esc(d.w) : `<span class="${d.op}">${esc(d.w)}</span>`).join(" ");
     return `<div class="entry" data-id="${esc(h.id)}">
-      <div class="meta"><span>${fmtTime(h.time)}</span><span>${h.audio_s}s spoken</span><span>${h.proc_s}s wait</span><span class="sp"></span>
+      <div class="meta"><span>${fmtTime(h.time)}</span><span>${h.audio_s}s spoken</span><span>${h.proc_s}s wait</span>
+        ${h.mode === "accurate" ? `<span class="badge">Accurate</span>` : ""}<span class="sp"></span>
+        <button class="btn small" data-copy="text">Copy</button>
         ${h.has_audio ? `<button class="btn small" data-play="${esc(h.id)}">▶ Play</button>` : ""}
+        ${h.has_audio && !h.accurate ? `<button class="btn small" data-recheck="${esc(h.id)}">Re-check</button>` : ""}
         <button class="btn small" data-heard>${changed ? "What it heard" : "Raw"}</button>
         <button class="btn ghost small" data-del="${esc(h.id)}" title="Delete">✕</button></div>
       <div class="text">${words}</div>
+      ${h.accurate ? accBlock(h.accurate) : ""}
       <div class="heard hidden">${heard}</div></div>`;
   }).join("") : `<div class="empty">${histCache.length ? "No matches." : "No dictations yet."}</div>`;
+}
+function accBlock(text) {
+  return `<div class="acc"><div class="h">🎯 Accurate version<span class="sp"></span>
+    <button class="btn small" data-copy="acc">Copy</button></div><div class="t">${esc(text)}</div></div>`;
 }
 let audioEl = null;
 document.addEventListener("click", async e => {
   const t = e.target;
-  if (t.dataset.play) {
+  if (t.dataset.copy) {
+    const entry = t.closest(".entry");
+    copyText((t.dataset.copy === "acc" ? entry.querySelector(".acc .t") : entry.querySelector(".text")).textContent);
+  } else if (t.dataset.recheck) {
+    const id = t.dataset.recheck;
+    t.disabled = true; t.textContent = "Re-checking…";
+    toast(cfg.mode === "accurate" ? "Re-checking…" : "Re-checking — the first one loads the Accurate model (~10 s)");
+    try {
+      const r = await api(`/api/recheck/${encodeURIComponent(id)}`, { method: "POST" });
+      const h = histCache.find(x => x.id === id); if (h) h.accurate = r.accurate;
+      renderHist(); toast("Accurate version ready"); refreshStatus();
+    } catch (err) { t.disabled = false; t.textContent = "Re-check"; toast(err.message, true); }
+  } else if (t.dataset.play) {
     if (audioEl) audioEl.pause();
     audioEl = new Audio(`/audio/${encodeURIComponent(t.dataset.play)}.wav`); audioEl.play();
   } else if ("heard" in t.dataset) {
@@ -340,6 +427,8 @@ async function show(p) {
 }
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => show(b.dataset.page));
 show(PAGES[location.hash.slice(1)] ? location.hash.slice(1) : "home");
+refreshStatus();
+addEventListener("hashchange", () => { const p = location.hash.slice(1); if (PAGES[p] && p !== page) show(p); });
 </script>
 </body>
 </html>
