@@ -119,6 +119,7 @@ def engines():
         "parakeet-v2": lambda: ParakeetTranscriber(model="nemo-parakeet-tdt-0.6b-v2"),
         "whisper base.en": lambda: Transcriber("base.en"),
         "whisper small.en": lambda: Transcriber("small.en"),
+        "whisper medium.en": lambda: Transcriber("medium.en"),
         "whisper large-v3-turbo": lambda: Transcriber("large-v3-turbo", language="en"),
     }
 
