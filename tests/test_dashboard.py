@@ -109,7 +109,8 @@ class RecheckStatusTest(unittest.TestCase):
             return "Accurate text."
 
         self.server = start_dashboard(self.store, lambda c: None, port=0, recheck=recheck,
-                                      status=lambda: {"mode": "fast", "learned": 2})
+                                      status=lambda: {"mode": "fast", "learned": 2},
+                                      actions={"pause": self.pause, "boom": self.boom})
         self.plain = start_dashboard(self.store, lambda c: None, port=0)
         self.port = self.server.server_address[1]
 
@@ -119,17 +120,49 @@ class RecheckStatusTest(unittest.TestCase):
             s.server_close()
         shutil.rmtree(self.dir, ignore_errors=True)
 
-    def req(self, method, path, port=None, flow=True):
+    def req(self, method, path, port=None, flow=True, body=None):
         port = port or self.port
         c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
         headers = {"Host": f"localhost:{port}"}
         if flow:
             headers["X-Flow"] = "1"
-        c.request(method, path, headers=headers)
+        c.request(method, path, body=json.dumps(body) if body else None, headers=headers)
         r = c.getresponse()
         out = r.status, json.loads(r.read() or b"{}")
         c.close()
         return out
+
+    def pause(self, body):
+        return {"paused": body.get("on")}
+
+    def boom(self, body):
+        raise ValueError("no such microphone")
+
+    def test_actions(self):
+        self.assertEqual(self.req("POST", "/api/do/pause", body={"on": True}), (200, {"paused": True}))
+        self.assertEqual(self.req("POST", "/api/do/boom"), (400, {"error": "no such microphone"}))
+        self.assertEqual(self.req("POST", "/api/do/nope")[0], 404)
+        self.assertEqual(self.req("POST", "/api/do/pause", flow=False)[0], 403)
+
+    def test_overview_has_everything_the_home_page_needs(self):
+        status, o = self.req("GET", "/api/overview")
+        self.assertEqual(status, 200)
+        self.assertEqual(set(o), {"config", "stats", "recent", "status"})
+
+    def test_history_search_and_clear(self):
+        self.store.append_history("a", "Apple", 1, 0.1)
+        self.store.append_history("b", "Banana", 1, 0.1)
+        self.assertEqual([h["text"] for h in self.req("GET", "/api/history?q=app&limit=5")[1]], ["Apple"])
+        self.assertEqual(self.req("DELETE", "/api/history", flow=False)[0], 403)
+        self.assertEqual(self.req("DELETE", "/api/history")[0], 200)
+        self.assertEqual(self.req("GET", "/api/history")[1], [])
+
+    def test_only_known_page_files_are_served(self):
+        for path, code in (("/app.css", 200), ("/app.js", 200), ("/config.json", 404), ("/../config.json", 404)):
+            c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+            c.request("GET", path, headers={"Host": f"localhost:{self.port}"})
+            self.assertEqual(c.getresponse().status, code, path)
+            c.close()
 
     def test_status(self):
         self.assertEqual(self.req("GET", "/api/status"), (200, {"mode": "fast", "learned": 2}))

@@ -10,18 +10,23 @@ import re
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
-PAGE = Path(__file__).resolve().parent.parent / "dashboard" / "index.html"
+SITE = Path(__file__).resolve().parent.parent / "dashboard"
+FILES = {"/": ("index.html", "text/html; charset=utf-8"),
+         "/index.html": ("index.html", "text/html; charset=utf-8"),
+         "/app.css": ("app.css", "text/css; charset=utf-8"),
+         "/app.js": ("app.js", "text/javascript; charset=utf-8")}
 PORT = 5757
 
 
 def start_dashboard(store, on_config_change, port: int = PORT, recheck=None,
-                    status=None) -> ThreadingHTTPServer:
+                    status=None, actions=None) -> ThreadingHTTPServer:
     """Start serving in a background thread. on_config_change(cfg) runs after every change.
 
     recheck(id) -> text re-transcribes a recording with the Accurate model
     (raises LookupError if there is no recording); status() -> dict for the status line.
+    actions: {name: fn(body) -> dict} served at POST /api/do/<name> (ValueError -> 400).
     """
 
     class Handler(BaseHTTPRequestHandler):
@@ -76,13 +81,26 @@ def start_dashboard(store, on_config_change, port: int = PORT, recheck=None,
         def do_GET(self):
             if not self._guard(write=False):
                 return
-            path = urlparse(self.path).path
-            if path in ("/", "/index.html"):
-                return self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
+            url = urlparse(self.path)
+            path, query = url.path, parse_qs(url.query)
+            if path in FILES:
+                name, ctype = FILES[path]
+                return self._send(200, (SITE / name).read_bytes(), ctype)
+            if path == "/api/overview":  # everything Home shows, in one trip
+                return self._json({"config": store.load_config(), "stats": store.stats(),
+                                   "recent": store.history(limit=4),
+                                   "status": status() if status else {}})
+            if path == "/api/export":
+                return self._send(200, store.export_text().encode("utf-8"),
+                                  "text/plain; charset=utf-8")
             if path == "/api/stats":
                 return self._json(store.stats())
             if path == "/api/history":
-                return self._json(store.history())
+                try:
+                    limit = min(5000, max(1, int(query.get("limit", ["200"])[0])))
+                except ValueError:
+                    limit = 200
+                return self._json(store.history(limit, query.get("q", [""])[0]))
             if path == "/api/config":
                 return self._json(store.load_config())
             if path == "/api/about_terms":
@@ -116,6 +134,9 @@ def start_dashboard(store, on_config_change, port: int = PORT, recheck=None,
             m = re.fullmatch(r"/api/recheck/([^/]+)", path)
             if m:
                 return self._recheck(unquote(m.group(1)))
+            m = re.fullmatch(r"/api/do/([a-z_]+)", path)
+            if m:
+                return self._action(m.group(1))
             if path != "/api/fix":
                 return self._err(404, "not found")
             try:
@@ -125,6 +146,18 @@ def start_dashboard(store, on_config_change, port: int = PORT, recheck=None,
                 return self._err(400, str(e))
             self._changed(cfg)
             self._json(cfg)
+
+        def _action(self, name):
+            fn = (actions or {}).get(name)
+            if fn is None:
+                return self._err(404, "not found")
+            try:
+                return self._json(fn(self._body()) or {})
+            except (ValueError, json.JSONDecodeError) as e:
+                return self._err(400, str(e))
+            except Exception as e:  # noqa: BLE001
+                print(f"[flow] {name} failed: {e}")
+                return self._err(500, f"{name} failed: {e}")
 
         def _recheck(self, rid):
             if recheck is None:
@@ -140,7 +173,11 @@ def start_dashboard(store, on_config_change, port: int = PORT, recheck=None,
         def do_DELETE(self):
             if not self._guard(write=True):
                 return
-            m = re.fullmatch(r"/api/history/([^/]+)", urlparse(self.path).path)
+            path = urlparse(self.path).path
+            if path == "/api/history":
+                store.clear_history()
+                return self._json({"ok": True})
+            m = re.fullmatch(r"/api/history/([^/]+)", path)
             if not m:
                 return self._err(404, "not found")
             if store.delete_history(unquote(m.group(1))):
