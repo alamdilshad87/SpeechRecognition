@@ -1,45 +1,165 @@
-"""Floating pill overlay (bottom-centre of screen) with live waveform and live words."""
+"""The floating pill at the bottom of the screen: waveform, live words and messages."""
 import math
 import time
-import tkinter as tk
 
-KEY = "#ff00fe"          # transparent colour key
-BG = "#111114"
-BORDER = "#2c2c33"
-BAR = "#f5f5f7"
-ACCENT = "#ff4d5e"
+from PIL import Image, ImageDraw, ImageFont
 
-W, H = 640, 170          # window size; mostly transparent
-CX, CY = W // 2, H - 30  # pill centre
-TEXT_W = 560             # live words wrap width
-TAIL_CHARS = 150         # roughly two lines
+from flow.layered import LayeredWindow, active_screen
 
-SIZES = {"idle": (44, 10), "listening": (168, 38), "processing": (110, 38), "message": (260, 38)}
+INK = (20, 19, 18)
+PAPER = (250, 247, 242)
+CORAL = (255, 107, 74)
+GOLD = (240, 180, 80)
+
+W, H = 660, 200          # drawing area at 100% scaling
+PILL_Y = H - 34          # pill centre
+GAP_BELOW = 8            # distance from the taskbar
+TAIL_CHARS = 170         # live words: roughly the last two lines
+SS = 2                   # shapes are drawn 2x larger, then shrunk, for smooth edges
+
+SIZES = {"idle": (46, 9), "listening": (178, 42), "locked": (226, 42), "processing": (112, 42)}
+FRAME_MS, IDLE_MS = 30, 120
+
+
+def _font(name, px):
+    for f in (name, "segoeui.ttf", "arial.ttf"):
+        try:
+            return ImageFont.truetype(f, px)
+        except OSError:
+            continue
+    return ImageFont.load_default()
+
+
+def tail(text: str, limit: int = TAIL_CHARS) -> str:
+    """The end of a long text, starting at a whole word."""
+    text = text.strip()
+    if len(text) <= limit:
+        return text
+    cut = text.find(" ", len(text) - limit)
+    return "…" + text[cut if cut != -1 else len(text) - limit:]
+
+
+def wrap(text: str, font, width: float) -> list:
+    lines, line = [], ""
+    for word in text.split():
+        trial = f"{line} {word}".strip()
+        if line and font.getlength(trial) > width:
+            lines.append(line)
+            line = word
+        else:
+            line = trial
+    return lines + ([line] if line else [])
+
+
+class Painter:
+    """Draws one frame as an RGBA image. Knows nothing about windows, so it can be tested."""
+
+    def __init__(self, scale: float = 1.0):
+        self.scale = scale
+        self.size = (round(W * scale), round(H * scale))
+        self.body = _font("segoeui.ttf", round(16 * scale))
+        self.label = _font("seguisb.ttf", round(13.5 * scale))
+        self._box = (None, None)     # (text, image) of the live words box
+
+    def _shape(self, w, h, r, fill, line):
+        """A smooth rounded rectangle with a hairline edge."""
+        s = self.scale * SS
+        im = Image.new("RGBA", (max(1, round(w * s)), max(1, round(h * s))), (*fill[:3], 0))
+        ImageDraw.Draw(im).rounded_rectangle((0, 0, im.width - 1, im.height - 1), radius=r * s,
+                                             fill=fill, outline=line, width=max(1, round(s)))
+        return im
+
+    def _paste(self, base, im, cx, cy):
+        """Shrink a drawn shape and place it centred at (cx, cy) in 100% units."""
+        im = im.resize((max(1, im.width // SS), max(1, im.height // SS)), Image.BILINEAR)
+        base.alpha_composite(im, (max(0, round(cx * self.scale - im.width / 2)),
+                                  max(0, round(cy * self.scale - im.height / 2))))
+
+    def message_width(self, text: str) -> float:
+        return min(W - 20, self.label.getlength(text) / self.scale + 52)
+
+    def frame(self, state, w, h, t=0.0, levels=(), locked=False, seconds=0.0, message="",
+              text="") -> Image.Image:
+        base = Image.new("RGBA", self.size, (0, 0, 0, 0))
+        if text and state in ("listening", "processing"):
+            self._live_words(base, text)
+        idle = state == "idle"
+        pill = self._shape(w, h, h / 2, (*INK, 150 if idle else 240), (255, 255, 255, 70 if idle else 38))
+        d, s = ImageDraw.Draw(pill), self.scale * SS
+        mid = pill.height / 2
+        if state == "listening" and w > 130:
+            self._bars(d, s, pill.width / 2 - (4 * s if locked else 0), mid, t, levels, locked)
+            if locked:  # hands-free: a steady dot, so you know it's still listening
+                x, r = 20 * s, 4.5 * s
+                d.ellipse((x - r, mid - r, x + r, mid + r), fill=CORAL)
+        elif state == "processing" and w > 70:
+            for i in range(3):
+                a = (math.sin(t * 6 - i * 0.8) + 1) / 2
+                x, r = pill.width / 2 + (i - 1) * 15 * s, (2.8 + 1.4 * a) * s
+                d.ellipse((x - r, mid - r, x + r, mid + r), fill=(*PAPER, int(110 + 145 * a)))
+        elif state == "message":
+            x, r = 20 * s, 3.5 * s
+            d.ellipse((x - r, mid - r, x + r, mid + r), fill=GOLD)
+        self._paste(base, pill, W / 2, PILL_Y)
+        if state == "message" and w > self.message_width(message) - 14:
+            ImageDraw.Draw(base).text((self.size[0] / 2 + 8 * self.scale, PILL_Y * self.scale), message,
+                                      font=self.label, fill=PAPER, anchor="mm")
+        if state == "listening" and locked and w > 200 and seconds >= 1:
+            ImageDraw.Draw(base).text(((W / 2 + w / 2 - 18) * self.scale, PILL_Y * self.scale),
+                                      f"{int(seconds) // 60}:{int(seconds) % 60:02d}", font=self.label,
+                                      fill=(*PAPER, 200), anchor="rm")
+        return base
+
+    def _bars(self, d, s, cx, mid, t, levels, locked):
+        n = 15 if locked else 19
+        levels = ([0.0] * n + list(levels))[-n:]
+        gap = 6.4 * s
+        for i, lv in enumerate(levels):
+            env = 1 - (abs(i - (n - 1) / 2) / n) * 1.3         # taller in the middle
+            shimmer = 0.10 * (1 + math.sin(t * 7 + i * 0.9))   # alive even in silence
+            half = (2.2 + 12.5 * max(lv * (0.35 + 0.75 * env), shimmer * env)) * s
+            x, r = cx + (i - (n - 1) / 2) * gap, 1.6 * s
+            heat = min(1.0, lv * 1.1)
+            col = tuple(round(p + (c - p) * heat * 0.85) for p, c in zip(PAPER, CORAL))
+            d.rounded_rectangle((x - r, mid - half, x + r, mid + half), radius=r, fill=col)
+
+    def _live_words(self, base, text):
+        text = tail(text)
+        if self._box[0] != text:
+            lines = wrap(text, self.body, 560 * self.scale)[-3:]
+            line_h = 24
+            bw = max(self.body.getlength(l) for l in lines) / self.scale + 40
+            im = self._shape(bw, len(lines) * line_h + 22, 14, (*INK, 236), (255, 255, 255, 34))
+            im = im.resize((im.width // SS, im.height // SS), Image.BILINEAR)
+            d = ImageDraw.Draw(im)
+            for i, line in enumerate(lines):
+                d.text((im.width / 2, (11 + line_h * (i + .5)) * self.scale), line, font=self.body,
+                       fill=PAPER if i == len(lines) - 1 else (*PAPER, 175), anchor="mm")
+            self._box = (text, im)
+        im = self._box[1]
+        base.alpha_composite(im, (round((self.size[0] - im.width) / 2),
+                                  max(0, round((PILL_Y - 32) * self.scale) - im.height)))
 
 
 class Overlay:
-    def __init__(self, root: tk.Tk, levels):
-        self.root = root
-        self.levels = levels
-        self.state = "idle"
-        self.locked = False
-        self.message = ""
-        self._msg_until = 0.0
-        self._w, self._h = SIZES["idle"]
+    def __init__(self, root, levels):
+        self.root, self.levels = root, levels
+        self.state, self.locked = "idle", False
+        self.message, self._msg_until = "", 0.0
         self.live_text = ""
-
-        root.overrideredirect(True)
-        root.attributes("-topmost", True)
-        root.attributes("-transparentcolor", KEY)
-        root.attributes("-alpha", 0.96)
-        root.configure(bg=KEY)
-        self.canvas = tk.Canvas(root, width=W, height=H, bg=KEY, highlightthickness=0)
-        self.canvas.pack()
+        self.show_idle = True
+        self._since = 0.0
+        self._w, self._h = SIZES["idle"]
+        self._drawn = None
+        self.window = LayeredWindow()
         self._place()
         self._tick()
 
-    # ---- public API (call from Tk thread) ----
+    # ---- public API (call from the Tk thread) ----
     def set_state(self, state: str, locked: bool = False):
+        if state == "listening" and self.state != "listening":
+            self._since = time.time()
+            self._place()        # follow the user to the screen they are working on
         self.state, self.locked = state, locked
         if state == "idle":
             self.live_text = ""
@@ -50,90 +170,39 @@ class Overlay:
     def flash(self, text: str, seconds: float = 2.0):
         self.message, self._msg_until = text, time.time() + seconds
 
+    def close(self):
+        self.window.close()
+
     # ---- internals ----
     def _place(self):
-        sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
-        x = (sw - W) // 2
-        y = sh - H - 40  # sit just above the taskbar
-        self.root.geometry(f"{W}x{H}+{x}+{y}")
-
-    def _pill(self, w, h, fill, outline, cx=CX, cy=CY):
-        c = self.canvas
-        x0, y0, x1, y1 = cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2
-        r = h / 2
-        c.create_oval(x0, y0, x0 + h, y1, fill=outline, outline="")
-        c.create_oval(x1 - h, y0, x1, y1, fill=outline, outline="")
-        c.create_rectangle(x0 + r, y0, x1 - r, y1, fill=outline, outline="")
-        i = 1.5
-        c.create_oval(x0 + i, y0 + i, x0 + h - i, y1 - i, fill=fill, outline="")
-        c.create_oval(x1 - h + i, y0 + i, x1 - i, y1 - i, fill=fill, outline="")
-        c.create_rectangle(x0 + r, y0 + i, x1 - r, y1 - i, fill=fill, outline="")
+        (left, _top, right, bottom), scale = active_screen()
+        if getattr(self, "painter", None) is None or self.painter.scale != scale:
+            self.painter = Painter(scale)
+        w, h = self.painter.size
+        self.x, self.y = (left + right - w) // 2, bottom - h + round((H - PILL_Y - 21 - GAP_BELOW) * scale)
+        self._drawn = None
 
     def _tick(self):
-        state = "message" if time.time() < self._msg_until else self.state
-        tw, th = SIZES[state]
-        # Smooth spring towards target size.
-        self._w += (tw - self._w) * 0.35
-        self._h += (th - self._h) * 0.35
-        c = self.canvas
-        c.delete("all")
-        self._pill(self._w, self._h, BG, BORDER)
-        if self.live_text and state in ("listening", "processing"):
-            self._draw_live_text()
-
-        t = time.time()
-        if state == "listening" and self._w > 120:
-            self._draw_bars(t)
-        elif state == "processing" and self._w > 80:
-            for i in range(3):
-                a = (math.sin(t * 6 - i * 0.8) + 1) / 2
-                g = int(90 + 165 * a)
-                col = f"#{g:02x}{g:02x}{g:02x}"
-                x = CX + (i - 1) * 14
-                c.create_oval(x - 3.5, CY - 3.5, x + 3.5, CY + 3.5, fill=col, outline="")
-        elif state == "message" and self._w > 200:
-            c.create_text(CX, CY, text=self.message, fill=BAR, font=("Segoe UI", 10))
-
-        self.root.after(16, self._tick)
-
-    def _draw_bars(self, t):
-        c = self.canvas
-        levels = list(self.levels)[-18:]
-        n = len(levels)
-        spacing = 5.5
-        start = CX - (n - 1) * spacing / 2 + (6 if self.locked else 0)
-        for i, lv in enumerate(levels):
-            # Shape so centre bars are taller, plus a little idle shimmer.
-            env = 1 - abs(i - (n - 1) / 2) / n
-            shimmer = 0.08 * (1 + math.sin(t * 8 + i))
-            h = 3 + 22 * max(lv * (0.5 + env), shimmer)
-            x = start + i * spacing
-            c.create_line(x, CY - h / 2, x, CY + h / 2, fill=BAR, width=2.6, capstyle="round")
-        if self.locked:  # hands-free indicator
-            x = CX - 168 / 2 + 18
-            c.create_oval(x - 4, CY - 4, x + 4, CY + 4, fill=ACCENT, outline="")
-
-    def _draw_live_text(self):
-        """Last ~2 lines of what's been heard so far, in a box above the pill."""
-        c, text = self.canvas, self.live_text.strip()
-        if len(text) > TAIL_CHARS:
-            cut = text.find(" ", len(text) - TAIL_CHARS)
-            text = "…" + text[cut if cut != -1 else len(text) - TAIL_CHARS:]
-        bottom = CY - 28          # gap above the pill
-        pad_x, pad_y = 16, 10
-        item = c.create_text(CX, bottom - pad_y, text=text, fill=BAR, font=("Segoe UI", 11),
-                             width=TEXT_W, justify="center", anchor="s")
-        x0, y0, x1, y1 = c.bbox(item)
-        bw = min(W - 4, max(x1 - x0 + 2 * pad_x, 120))
-        self._round_rect(CX - bw / 2, y0 - pad_y, CX + bw / 2, bottom, 12, BG, BORDER)
-        c.tag_raise(item)
-
-    def _round_rect(self, x0, y0, x1, y1, r, fill, outline):
-        c = self.canvas
-        for col, i in ((outline, 0), (fill, 1.5)):
-            a0, b0, a1, b1 = x0 + i, y0 + i, x1 - i, y1 - i
-            rr = r - i
-            c.create_rectangle(a0 + rr, b0, a1 - rr, b1, fill=col, outline="")
-            c.create_rectangle(a0, b0 + rr, a1, b1 - rr, fill=col, outline="")
-            for cx_, cy_ in ((a0 + rr, b0 + rr), (a1 - rr, b0 + rr), (a0 + rr, b1 - rr), (a1 - rr, b1 - rr)):
-                c.create_oval(cx_ - rr, cy_ - rr, cx_ + rr, cy_ + rr, fill=col, outline="")
+        now = time.time()
+        state = "message" if now < self._msg_until and self.state != "listening" else self.state
+        tw, th = (self.painter.message_width(self.message), 42) if state == "message" else (
+            SIZES["locked" if state == "listening" and self.locked else state])
+        self._w += (tw - self._w) * 0.45
+        self._h += (th - self._h) * 0.45
+        if abs(tw - self._w) < 0.5 and abs(th - self._h) < 0.5:
+            self._w, self._h = tw, th
+        settled = (self._w, self._h) == (tw, th)
+        still = settled and state in ("idle", "message")
+        if state == "idle" and settled and not self.show_idle:
+            self.window.hide()
+            self._drawn = None
+        else:
+            key = (state, self.message) if still else None
+            if key is None or key != self._drawn:   # nothing moved: nothing to draw
+                self.window.show(self.painter.frame(
+                    state, self._w, self._h, now, list(self.levels), self.locked,
+                    now - self._since, self.message, self.live_text), self.x, self.y)
+                if self._drawn is None and still:
+                    self.window.raise_()
+                self._drawn = key
+        self.root.after(IDLE_MS if still else FRAME_MS, self._tick)
