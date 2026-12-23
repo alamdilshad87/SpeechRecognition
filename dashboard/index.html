@@ -191,7 +191,7 @@ async function home() {
     <h1>Welcome back</h1><p class="sub">Hold <b>${esc(prettyKey(cfg.hotkey))}</b> anywhere, speak, and let go.</p>
     <div class="modes">
       <button class="mode ${cfg.mode !== "accurate" ? "on" : ""}" data-mode="fast"><b>⚡ Fast</b>
-        <div class="d">Text in under a second. Best for quick messages.</div></button>
+        <div class="d">Quick messages in about a second, longer ones in up to about 5 s.</div></button>
       <button class="mode ${cfg.mode === "accurate" ? "on" : ""}" data-mode="accurate"><b>🎯 Accurate</b>
         <div class="d">Hears names and long stories better. About 3 s after you let go, longer for long stories.</div></button>
     </div>

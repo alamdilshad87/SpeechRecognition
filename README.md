@@ -27,7 +27,10 @@ When you let go, the cleaned-up text is pasted. Turn it off in the dashboard (Se
 
 ### Fast and Accurate modes
 Pick one on the dashboard's Home page:
-- **Fast** (default) uses Parakeet. Text arrives in under a second. Best for quick messages.
+- **Fast** (default) uses Parakeet. Quick messages arrive in about a second. After a longer
+  dictation, Flow listens to the whole recording once more if that takes 5 seconds or less;
+  otherwise each phrase is heard together with the audio before it. Both are far more accurate
+  than hearing phrases alone. On a busy computer Flow does less of this to keep the wait short.
 - **Accurate** uses Whisper small. It hears names, accents and long stories better. Live words
   still show while you talk; when you let go, Whisper reads the whole recording once, with
   your learned words, vocabulary and on-screen names as hints. Wait: about 3 s for a sentence,
