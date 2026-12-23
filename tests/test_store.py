@@ -49,6 +49,49 @@ class StoreTest(unittest.TestCase):
             with self.subTest(patch=patch), self.assertRaises(ValueError):
                 self.store.save_config(patch)
 
+    def test_hotkey_must_exist(self):
+        self.assertEqual(self.store.save_config({"hotkey": "right ctrl"})["hotkey"], "right ctrl")
+        with self.assertRaises(ValueError):
+            self.store.save_config({"hotkey": "ctrl+banana"})
+
+    def test_failed_dictation_is_kept_and_can_be_recovered(self):
+        rec = self.store.append_history("", "", 2, 0, np.ones(1600, np.float32) * .1, failed=True)
+        self.assertTrue(self.store.history()[0]["failed"])
+        self.assertEqual(self.store.stats()["all"]["count"], 0)
+        self.store.set_accurate(rec["id"], "Hello there.")
+        h = self.store.history()[0]
+        self.assertEqual((h["text"], h.get("failed")), ("Hello there.", None))
+
+    def test_app_name_saved(self):
+        self.store.append_history("hi", "Hi", 1, 0.1, app="Slack")
+        self.assertEqual(self.store.history()[0]["app"], "Slack")
+        self.assertEqual(self.store.stats()["apps"], [{"app": "Slack", "count": 1}])
+
+    def test_history_search_and_limit(self):
+        for i in range(5):
+            self.store.append_history(f"note {i}", f"Note {i}", 1, 0.1)
+        self.assertEqual([h["text"] for h in self.store.history(limit=2)], ["Note 4", "Note 3"])
+        self.assertEqual([h["text"] for h in self.store.history(limit=2, q="NOTE 1")], ["Note 1"])
+
+    def test_clear_history(self):
+        self.store.append_history("a", "A", 1, 0.1, np.ones(1600, np.float32) * .1)
+        self.store.clear_history()
+        self.assertEqual(self.store.history(), [])
+        self.assertEqual(list((self.dir / "recordings").glob("*.wav")), [])
+
+    def test_export_text(self):
+        self.store.append_history("hi", "Hi there.", 1, 0.1)
+        self.assertIn("Hi there.", self.store.export_text())
+
+    def test_streak_and_speed(self):
+        now = datetime(2026, 12, 24, 12)
+        rows = [{"time": (now - timedelta(days=d)).isoformat(), "raw": "x", "text": "one two three four",
+                 "audio_s": 2, "proc_s": 1} for d in (3, 1, 0)]
+        (self.dir / "history.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+        s = self.store.stats(now)
+        self.assertEqual(s["streak"], 2)
+        self.assertEqual(s["wpm"], 120)
+
     def test_add_fix(self):
         self.store.add_fix("  Acclimation ", "recognition")
         self.assertEqual(self.store.load_config()["replacements"]["acclimation"], "recognition")

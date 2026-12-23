@@ -13,7 +13,7 @@ COMMANDS = [
 
 def _apply_dict(text: str, mapping: dict) -> str:
     for spoken, written in mapping.items():
-        text = re.sub(rf"\b{re.escape(spoken)}\b[.,]?", written, text, flags=re.I)
+        text = re.sub(rf"\b{re.escape(spoken)}\b[.,]?", lambda _m, w=written: w, text, flags=re.I)
     return text
 
 
@@ -90,6 +90,21 @@ def _dedupe_repeats(text: str) -> str:
         phrase = m.group(1)
         return m.group(0) if phrase.lower() in _KEEP_DOUBLE else phrase
     return _REPEAT.sub(repl, text)
+
+
+_ENTER = re.compile(r"[\s,]*\bpress enter\b[.!]?\s*$", re.I)
+
+
+def split_enter(text: str, cfg: dict):
+    """(text, press_enter): a closing "press enter" is a command when that setting is on."""
+    if cfg.get("press_enter") and _ENTER.search(text):
+        return _ENTER.sub("", text).rstrip(), True
+    return text, False
+
+
+def chat_style(text: str) -> str:
+    """Chat messages read friendlier without the last full stop."""
+    return text[:-1] if text.endswith(".") and not text.endswith("..") else text
 
 
 def clean(text: str, cfg: dict) -> str:

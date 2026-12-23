@@ -27,5 +27,11 @@
   "use_screen_words": true,
   "about_me": "",
   "auto_recheck": true,
-  "auto_recheck_s": 15
+  "auto_recheck_s": 15,
+  "microphone": "",
+  "mic_ready": true,
+  "press_enter": false,
+  "chat_style": false,
+  "save_history": true,
+  "idle_pill": true
 }

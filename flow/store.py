@@ -11,6 +11,7 @@ import re
 import secrets
 import threading
 import wave
+from collections import Counter
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -23,11 +24,24 @@ _str = lambda v: isinstance(v, str)                                        # noq
 _bool = lambda v: isinstance(v, bool)                                      # noqa: E731
 _int = lambda v: isinstance(v, int) and not isinstance(v, bool) and v >= 0  # noqa: E731
 _num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0  # noqa: E731
+
+
+def _hotkey(v):
+    if not _str(v) or not v.strip():
+        return False
+    import keyboard
+    try:
+        keyboard.parse_hotkey(v)
+        return True
+    except ValueError:
+        return False
+
+
 _strmap = lambda v: isinstance(v, dict) and all(_str(k) and k.strip() and _str(x)  # noqa: E731
                                                 for k, x in v.items())
 
 SCHEMA = {
-    "hotkey": lambda v: _str(v) and v.strip() != "",
+    "hotkey": _hotkey,
     "tap_to_lock_ms": _int,
     "engine": lambda v: v in ("parakeet", "whisper"),
     "parakeet_model": _str,
@@ -54,11 +68,20 @@ SCHEMA = {
     "about_me": lambda v: _str(v) and len(v) <= 2000,
     "auto_recheck": _bool,
     "auto_recheck_s": _num,
+    "microphone": _str,
+    "mic_ready": _bool,
+    "press_enter": _bool,
+    "chat_style": _bool,
+    "save_history": _bool,
+    "idle_pill": _bool,
+    "setup_done": _bool,
 }
 DEFAULTS = {"live_preview": True, "keep_recordings": 100, "learned": {},
             "mode": "fast", "accurate_model": "small.en",
             "learn_from_edits": True, "use_screen_words": True,
-            "about_me": "", "auto_recheck": True, "auto_recheck_s": 15}
+            "about_me": "", "auto_recheck": True, "auto_recheck_s": 15,
+            "microphone": "", "mic_ready": True, "press_enter": False, "chat_style": False,
+            "save_history": True, "idle_pill": True, "setup_done": False}
 _ID = re.compile(r"^[\w-]{1,64}$")
 
 
@@ -158,8 +181,10 @@ class Store:
         return out
 
     def append_history(self, raw, text, audio_s, proc_s, audio: np.ndarray | None = None,
-                       mode: str | None = None, fixes=None) -> dict:
-        """fixes: [(heard, written), ...] sound-alike name swaps made in this dictation."""
+                       mode: str | None = None, fixes=None, app: str = "",
+                       failed: bool = False) -> dict:
+        """fixes: [(heard, written), ...] sound-alike name swaps made in this dictation.
+        failed: transcription broke; the recording is kept so it can be tried again."""
         with self._lock:
             rec = {"id": f"{datetime.now():%Y%m%d-%H%M%S}-{secrets.token_hex(3)}",
                    "time": datetime.now().isoformat(timespec="seconds"),
@@ -169,6 +194,10 @@ class Store:
                 rec["mode"] = mode
             if fixes:
                 rec["fixes"] = [list(f) for f in fixes]
+            if app:
+                rec["app"] = app
+            if failed:
+                rec["failed"] = True
             with open(self.history_path, "a", encoding="utf-8") as f:
                 f.write(json.dumps(rec, ensure_ascii=False) + "\n")
             if audio is not None and len(audio):
@@ -176,9 +205,14 @@ class Store:
                 self._prune()
             return rec
 
-    def history(self, limit: int = 200) -> list:
+    def history(self, limit: int = 200, q: str = "") -> list:
+        """Newest first. q: only dictations containing this text, however old."""
         with self._lock:
             recs = [r for _, r in self._read() if r]
+        if q.strip():
+            q = q.strip().lower()
+            recs = [r for r in recs if any(q in str(r.get(k, "")).lower()
+                                           for k in ("text", "raw", "accurate", "app"))]
         out = []
         for r in reversed(recs[-limit:] if limit else recs):
             rid = self._id_for(r)
@@ -198,6 +232,21 @@ class Store:
                 p.unlink()
             return True
 
+    def clear_history(self):
+        """Delete every dictation and every recording."""
+        with self._lock:
+            self._write_atomic(self.history_path, "")
+            if self.rec_dir.is_dir():
+                for wav in self.rec_dir.glob("*.wav"):
+                    wav.unlink()
+
+    def export_text(self) -> str:
+        """Everything dictated, oldest first, as plain text."""
+        with self._lock:
+            recs = [r for _, r in self._read() if r and r.get("text")]
+        return "\n\n".join(f"{r.get('time', '').replace('T', ' ')}"
+                           f"{' · ' + r['app'] if r.get('app') else ''}\n{r['text']}" for r in recs)
+
     def set_accurate(self, rid: str, text: str) -> bool:
         """Save the Accurate (re-checked) version of a dictation."""
         with self._lock:
@@ -205,6 +254,9 @@ class Store:
             for line, r in rows:
                 if r and self._id_for(r) == rid:
                     r = {**r, "id": rid, "accurate": text}
+                    if r.pop("failed", None):  # nothing was typed: this is its text now
+                        del r["accurate"]
+                        r["raw"] = r["text"] = text
                     line, found = json.dumps(r, ensure_ascii=False), True
                 out.append(line)
             if found:
@@ -248,7 +300,7 @@ class Store:
     def stats(self, now: datetime | None = None) -> dict:
         now = now or datetime.now()
         with self._lock:
-            recs = [r for _, r in self._read() if r]
+            recs = [r for _, r in self._read() if r and not r.get("failed")]
         today, week_start = now.date(), now - timedelta(days=7)
 
         def bucket(rows):
@@ -279,6 +331,12 @@ class Store:
                 hits.append({"wrong": wrong, "right": right, "count": n})
         hits.sort(key=lambda h: -h["count"])
 
+        used = {t.date() for t, _ in timed if t}
+        day, streak = today if today in used else today - timedelta(days=1), 0
+        while day in used:
+            streak, day = streak + 1, day - timedelta(days=1)
+        apps = Counter(r["app"] for r in recs if r.get("app"))
+
         return {
             "today": bucket([r for t, r in timed if t and t.date() == today]),
             "week": bucket([r for t, r in timed if t and t > week_start]),
@@ -287,6 +345,9 @@ class Store:
             "minutes_saved": round(max(0.0, words / TYPING_WPM - spoken_min), 1),
             "days": days,
             "fix_hits": hits[:10],
+            "streak": streak,
+            "wpm": round(words / spoken_min) if spoken_min else 0,
+            "apps": [{"app": a, "count": n} for a, n in apps.most_common(5)],
         }
 
     # ---------------- helpers ----------------

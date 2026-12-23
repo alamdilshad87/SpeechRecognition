@@ -1,6 +1,6 @@
 import unittest
 
-from flow.cleanup import clean
+from flow.cleanup import chat_style, clean, split_enter
 
 CFG = {"remove_fillers": True}
 
@@ -57,6 +57,28 @@ class CleanupTest(unittest.TestCase):
 
     def test_fillers(self):
         self.check("So, um, I think, uh, it works.", "So I think it works.")
+
+
+class SnippetTextTest(unittest.TestCase):
+    def test_backslashes_are_typed_as_written(self):
+        cfg = {"snippets": {"my folder": "C:\\Users\\me"}}
+        self.assertEqual(clean("open my folder", cfg), "Open C:\\Users\\me")
+
+
+class FinishingTouchesTest(unittest.TestCase):
+    def test_press_enter_is_a_command_only_when_on(self):
+        self.assertEqual(split_enter("See you soon. Press enter.", {"press_enter": True}), ("See you soon.", True))
+        self.assertEqual(split_enter("See you soon. Press enter.", {}), ("See you soon. Press enter.", False))
+
+    def test_press_enter_only_at_the_end(self):
+        text = "Press enter to continue the setup."
+        self.assertEqual(split_enter(text, {"press_enter": True}), (text, False))
+
+    def test_chat_style_drops_the_last_full_stop(self):
+        self.assertEqual(chat_style("On my way."), "On my way")
+        self.assertEqual(chat_style("On my way. See you."), "On my way. See you")
+        self.assertEqual(chat_style("Really?"), "Really?")
+        self.assertEqual(chat_style("Wait..."), "Wait...")
 
 
 if __name__ == "__main__":
