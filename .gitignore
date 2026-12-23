@@ -9,5 +9,8 @@ history.jsonl
 recordings/
 voicetest/
 
+# Messages from background runs
+flow.log
+
 # Local notes
 docs/
