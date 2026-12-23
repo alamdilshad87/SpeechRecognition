@@ -29,6 +29,7 @@ from flow.transcriber import build_hint
 
 ROOT = Path(__file__).parent
 DASHBOARD_URL = f"http://localhost:{PORT}"
+WHOLE_WAIT_S = 5.0  # re-hear the whole recording at the end if it takes no longer than this
 
 
 class App:
@@ -230,7 +231,10 @@ class App:
         if self.cfg.get("live_transcription", True):
             on_text = (lambda t: self.ui("live_text", t)) if self.cfg.get("live_preview", True) else None
             if not self.use_accurate or on_text:
-                self.live = LiveTranscriber(self.transcriber.transcribe, self.hint, on_text=on_text)
+                self.live = LiveTranscriber(
+                    self.transcriber.transcribe, self.hint, on_text=on_text,
+                    timed_fn=getattr(self.transcriber, "transcribe_timed", None),
+                    whole_wait_s=WHOLE_WAIT_S)
         try:
             self.recorder.start(self.live.feed if self.live else None)
         except Exception as e:  # noqa: BLE001

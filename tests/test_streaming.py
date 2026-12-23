@@ -1,9 +1,10 @@
 import time
 import unittest
+from unittest import mock
 
 import numpy as np
 
-from flow.streaming import LiveTranscriber
+from flow.streaming import LiveTranscriber, new_words
 from flow.transcriber import build_hint
 
 SR = 16000
@@ -133,6 +134,151 @@ class LivePreviewTest(unittest.TestCase):
         time.sleep(0.3)
         live.finish()
         self.assertEqual(len(seen), n)
+
+
+class FakeTimed:
+    """A timestamping engine: says one word per second of audio it is given."""
+    def __init__(self):
+        self.calls = []
+
+    def __call__(self, audio):
+        secs = len(audio) / SR
+        self.calls.append(secs)
+        return [(f" w{i}", i + 0.5) for i in range(int(secs))]
+
+
+class EarlierAudioTest(unittest.TestCase):
+    def test_piece_is_heard_with_audio_before_it(self):
+        timed = FakeTimed()
+        live = LiveTranscriber(FakeTranscribe(), timed_fn=timed, context_s=5)
+        feed(live, np.concatenate([tone(3.0), silence(0.6)]))
+        wait_for(lambda: len(timed.calls) == 1)
+        feed(live, tone(2.0))
+        live.finish()
+        self.assertAlmostEqual(timed.calls[0], 3.45, delta=0.2)
+        self.assertGreater(timed.calls[1], 5.0)      # 2 s of new speech plus what came before
+
+    def test_only_new_words_are_kept(self):
+        live = LiveTranscriber(FakeTranscribe(), timed_fn=FakeTimed(), context_s=60)
+        feed(live, np.concatenate([tone(3.0), silence(0.6)]))
+        feed(live, tone(2.4))
+        words = live.finish().split()
+        self.assertEqual(words, ["w0", "w1", "w2", "w3", "w4", "w5"][:len(words)])
+        self.assertEqual(len(words), len(set(words)))
+
+    def test_word_stamped_just_before_the_cut_is_kept(self):
+        def timed(audio):   # the new word is stamped 0.1 s before the piece starts
+            return [(" old", 1.0)] + ([(" new", 3.35)] if len(audio) / SR > 4 else [])
+        live = LiveTranscriber(FakeTranscribe(), timed_fn=timed)
+        feed(live, np.concatenate([tone(3.0), silence(0.6)]))
+        wait_for(lambda: live._texts)
+        feed(live, tone(1.5))
+        self.assertEqual(live.finish(), "old new")
+
+    def test_context_is_limited(self):
+        timed = FakeTimed()
+        live = LiveTranscriber(FakeTranscribe(), timed_fn=timed, context_s=4)
+        for _ in range(4):
+            feed(live, np.concatenate([tone(3.0), silence(0.6)]))
+        live.finish()
+        self.assertLess(max(timed.calls), 4 + 3.6 + 0.5)
+
+
+class WholeRecordingTest(unittest.TestCase):
+    def talk(self, timed, whole_wait_s):
+        fake = FakeTranscribe()
+        live = LiveTranscriber(fake, timed_fn=timed, whole_wait_s=whole_wait_s)
+        feed(live, np.concatenate([tone(3.0), silence(0.6)]))
+        wait_for(lambda: live._texts)
+        feed(live, tone(2.0))
+        return live.finish(), fake
+
+    def test_fast_engine_hears_everything_again(self):
+        text, fake = self.talk(FakeTimed(), whole_wait_s=4)
+        self.assertEqual(text, "chunk1")
+        self.assertAlmostEqual(fake.calls[-1][0], 5.6, delta=0.1)
+
+    def test_slow_engine_keeps_the_pieces(self):
+        timed = FakeTimed()
+        def slow(audio):
+            time.sleep(0.3)
+            return timed(audio)
+        text, fake = self.talk(slow, whole_wait_s=0.2)
+        self.assertEqual(fake.calls, [])
+        self.assertTrue(text.startswith("w0 w1 w2"))
+
+    def test_single_phrase_heard_once(self):
+        fake, timed = FakeTranscribe(), FakeTimed()
+        live = LiveTranscriber(fake, timed_fn=timed, whole_wait_s=4)
+        feed(live, tone(2.0))
+        live.finish()
+        self.assertEqual(len(fake.calls) + len(timed.calls), 1)
+
+
+class BusyComputerTest(unittest.TestCase):
+    def test_no_earlier_audio_when_the_engine_is_slow(self):
+        timed = FakeTimed()
+        def slow(audio):
+            time.sleep(0.25)
+            return timed(audio)
+        live = LiveTranscriber(FakeTranscribe(), timed_fn=slow)
+        with mock.patch("flow.streaming.MAX_PHRASE_WORK_S", 0.2):
+            for _ in range(3):
+                n = len(live._texts)
+                feed(live, np.concatenate([tone(3.0), silence(0.6)]))
+                wait_for(lambda: len(live._texts) > n)
+            live.finish()
+        self.assertEqual(len(timed.calls), 3)
+        self.assertLess(max(timed.calls[1:]), 3.7)
+
+    def test_previews_stop_when_they_would_be_slow(self):
+        fake = FakeTranscribe()
+        live = LiveTranscriber(fake, on_text=lambda t: None, preview_s=0.02)
+        live._speed = 1.0
+        feed(live, tone(5.0))
+        time.sleep(0.3)
+        self.assertEqual(fake.calls, [])
+        live.cancel()
+        live.finish()
+
+    def test_speed_follows_the_engine(self):
+        def slow(audio, prompt=None):
+            time.sleep(0.3)
+            return "x"
+        live = LiveTranscriber(slow)
+        feed(live, np.concatenate([tone(1.6), silence(0.6)]))
+        live.finish()
+        self.assertAlmostEqual(live._speed, 0.3 / 2.05, delta=0.05)
+
+
+class ForcedSplitTest(unittest.TestCase):
+    def pieces(self, audio):
+        timed = FakeTimed()
+        live = LiveTranscriber(FakeTranscribe(), timed_fn=timed, context_s=0)
+        feed(live, audio)
+        live.finish()
+        return timed.calls
+
+    def test_no_cut_at_a_tiny_gap(self):   # 60 ms is a gap inside a word, not between words
+        self.assertEqual(len(self.pieces(np.concatenate([tone(13), silence(0.06), tone(3)]))), 1)
+
+    def test_cut_at_a_short_pause_after_12s(self):
+        self.assertEqual(len(self.pieces(np.concatenate([tone(13), silence(0.3), tone(3)]))), 2)
+
+    def test_cut_anywhere_quiet_after_20s(self):
+        self.assertEqual(len(self.pieces(np.concatenate([tone(21), silence(0.06), tone(3)]))), 2)
+
+
+class NewWordsTest(unittest.TestCase):
+    def test_drops_old_words_and_stray_ends(self):
+        toks = [(" sat", 1.0), ("ur", 1.3), ("day", 1.9), (".", 2.1), (" Please", 2.6), (" book", 2.9)]
+        self.assertEqual(new_words(toks, 1.8), "Please book")
+
+    def test_first_piece_keeps_everything(self):
+        self.assertEqual(new_words([(" Hi", 0.1), (".", 0.3)], 0.0), "Hi.")
+
+    def test_nothing_new(self):
+        self.assertEqual(new_words([(" Hi", 0.1)], 2.0), "")
 
 
 class BuildHintTest(unittest.TestCase):

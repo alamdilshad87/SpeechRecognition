@@ -56,12 +56,20 @@ class ParakeetTranscriber:
     def __init__(self, quantization="int8", model=None):
         import onnx_asr
         self.model = onnx_asr.load_model(model or self.MODEL, quantization=quantization)
+        self._timed = self.model.with_timestamps()
         self.transcribe(np.full(16000, 0.01, dtype=np.float32))  # warm-up
 
     def transcribe(self, audio: np.ndarray, prompt: str | None = None) -> str:
         if len(audio) == 0 or float(np.sqrt(np.mean(audio ** 2))) < self.SILENCE_RMS:
             return ""
         return self.model.recognize(audio.astype(np.float32), sample_rate=16000).strip()
+
+    def transcribe_timed(self, audio: np.ndarray) -> list:
+        """[(token, seconds from the start), ...]; a token starting with a space starts a word."""
+        if len(audio) == 0 or float(np.sqrt(np.mean(audio ** 2))) < self.SILENCE_RMS:
+            return []
+        r = self._timed.recognize(audio.astype(np.float32), sample_rate=16000)
+        return list(zip(r.tokens or [], r.timestamps or []))
 
 
 def load_transcriber(cfg: dict):
